@@ -21,8 +21,8 @@ namespace RobloxMultiHub
 
         static readonly Color[] Palette = new Color[]
         {
-            Color.FromArgb(99, 102, 241), Color.FromArgb(52, 168, 100), Color.FromArgb(226, 120, 70),
-            Color.FromArgb(70, 150, 235), Color.FromArgb(165, 105, 230), Color.FromArgb(220, 90, 140)
+            Color.FromArgb(57, 100, 195), Color.FromArgb(15, 131, 125), Color.FromArgb(166, 92, 59),
+            Color.FromArgb(53, 115, 170), Color.FromArgb(116, 91, 175), Color.FromArgb(156, 71, 119)
         };
 
         // Round profile picture, or a coloured circle with the first letter while it is still loading.
@@ -45,7 +45,9 @@ namespace RobloxMultiHub
             }
             else
             {
-                int idx = (int)(Math.Abs(a.UserId) % Palette.Length);
+                int idx = (int)(Math.Abs(a.UserId % Palette.Length));
+                if (a.UserId == 0 && !String.IsNullOrEmpty(a.Username))
+                    foreach (char ch in a.Username) idx = (idx * 31 + ch) % Palette.Length;
                 using (SolidBrush b = new SolidBrush(Palette[idx])) g.FillEllipse(b, r);
                 string name = string.IsNullOrEmpty(a.Username) ? "?" : a.Username.Substring(0, 1).ToUpperInvariant();
                 using (Font f = new Font("Segoe UI Semibold", r.Height * 0.42f, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -65,8 +67,8 @@ namespace RobloxMultiHub
     public class GradientButton : Button
     {
         bool hover;
-        public Color From = Color.FromArgb(124, 92, 252);
-        public Color To = Color.FromArgb(40, 200, 235);
+        public Color From = Color.FromArgb(41, 108, 224);
+        public Color To = Color.FromArgb(42, 87, 204);
         public Color CornerColor = Color.Empty;     // what shows behind the rounded corners (default: parent's colour)
 
         public GradientButton()
@@ -89,8 +91,8 @@ namespace RobloxMultiHub
             }
             else
             {
-                From = Color.FromArgb(124, 92, 252);
-                To = Color.FromArgb(40, 200, 235);
+                From = Color.FromArgb(41, 108, 224);
+                To = Color.FromArgb(42, 87, 204);
             }
             Invalidate();
         }
@@ -130,9 +132,9 @@ namespace RobloxMultiHub
         public readonly Label Value;
         public readonly Label Sub;
 
-        // The three lines are painted by the block itself (the labels only hold the text): stacked labels overlapped
-        // each other and cut off the top and bottom of the letters.
-        const TextFormatFlags Flags = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding
+        public string Glyph = "";
+        string hint;
+        const TextFormatFlags Flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding
             | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
 
         public StatBlock(string caption, int width)
@@ -149,32 +151,30 @@ namespace RobloxMultiHub
             Height = NeededHeight();
         }
 
-        static int LineH(Font f)
-        {
-            return TextRenderer.MeasureText("Ag%", f, new Size(1000, 200), Flags).Height;
-        }
-
-        public int NeededHeight()
-        {
-            return LineH(Caption.Font) + LineH(Value.Font) + LineH(Sub.Font) + 1;
-        }
+        public int NeededHeight() { return Math.Max(42,Caption.Font.Height + Value.Font.Height + 5); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            int y = Math.Max(0, (Height - NeededHeight()) / 2);
-            int w = Width;
-            int h1 = LineH(Caption.Font);
-            int h2 = LineH(Value.Font);
-            int h3 = LineH(Sub.Font);
-            TextRenderer.DrawText(e.Graphics, Caption.Text, Caption.Font, new Rectangle(0, y, w, h1), Theme.Muted, Flags);
-            TextRenderer.DrawText(e.Graphics, Value.Text, Value.Font, new Rectangle(0, y + h1, w, h2), Theme.Text, Flags);
-            TextRenderer.DrawText(e.Graphics, Sub.Text, Sub.Font, new Rectangle(1, y + h1 + h2, w - 1, h3), Theme.Muted, Flags);
+            int x=2;
+            if (Width >= 118)
+            {
+                InterfaceArt.Icon(e.Graphics,Glyph,new Rectangle(12,(Height-21)/2,21,21),
+                    Glyph=="People" ? Theme.Good : Glyph=="Memory" ? Theme.Purple : Theme.Link);
+                x=44;
+            }
+            int h=Math.Max(20,Value.Font.Height+2), cap=Caption.Font.Height+2;
+            int top=(Height-h-cap)/2;
+            TextRenderer.DrawText(e.Graphics, Caption.Text,Caption.Font,new Rectangle(x,top,Math.Max(1,Width-x-2),cap), Theme.Muted,Flags);
+            TextRenderer.DrawText(e.Graphics, Value.Text,Value.Font,new Rectangle(x,top+cap,Math.Max(1,Width-x-2),h), Theme.Text,Flags);
+            using (Pen pen=new Pen(Theme.Border)) e.Graphics.DrawLine(pen,0,6,0,Height-6);
         }
 
         public void SetTip(string tip)
         {
-            Ui.Tips.SetToolTip(this, tip);
+            hint = tip;
+            Ui.Tips.SetToolTip(this,tip);
+            MouseEnter += delegate { Ui.Tips.SetToolTip(this, hint + (Sub.Text.Length > 1 ? Environment.NewLine + Sub.Text : "")); };
         }
 
         protected override void Dispose(bool disposing)
@@ -213,7 +213,7 @@ namespace RobloxMultiHub
             ResizeRedraw = true;
             Size = new Size(340, 186);
             Margin = new Padding(0, 0, 10, 10);
-            Tag = "";
+            Tag = "card2";
 
             lblName = Ui.Lbl("", "");
             lblName.AutoSize = false;
@@ -234,7 +234,7 @@ namespace RobloxMultiHub
             lblInfo.Location = new Point(84, 60);
             lblInfo.Size = new Size(200, 16);
 
-            Label cap = Ui.Lbl("Game for this account  (link or Place ID, optional)", "muted");
+            Label cap = Ui.Lbl("Game link or Place ID (optional)", "muted");
             cap.Location = new Point(14, 86);
 
             tbGame = Ui.Txt(312, "");
@@ -248,7 +248,12 @@ namespace RobloxMultiHub
             };
             tbGame.Leave += delegate { CommitGame(); };
 
-            MenuButton = Ui.Btn("...", 34, null, "");
+            var menu = Ui.Btn("", 34, null, "quiet");
+            menu.Glyph = "More";
+            menu.IconOnly = true;
+            menu.AccessibleName = "Account actions";
+            Ui.Tips.SetToolTip(menu, menu.AccessibleName);
+            MenuButton = menu;
             MenuButton.Height = 28;
             MenuButton.Width = 34;
             MenuButton.Location = new Point(340 - 14 - 34, 14);
@@ -310,21 +315,25 @@ namespace RobloxMultiHub
             pillColor = pillCol;
             Selected = selected;
             pillW = TextRenderer.MeasureText(pill, Theme.Small).Width + 34;
-            lblName.Width = Math.Max(60, Width - 84 - 14 - 34 - 8 - pillW - 8);
-            lblUser.Width = Math.Max(60, Width - 84 - 14);
-            lblInfo.Width = Math.Max(60, Width - 84 - 14);
+            ArrangeIdentity();
             if (changed) Invalidate();
+        }
+
+        bool Compact { get { return Width < 368; } }
+
+        void ArrangeIdentity()
+        {
+            int x = Compact ? 60 : 74;
+            int reserved = Compact ? 52 : 64 + pillW;
+            lblName.SetBounds(x, 11, Math.Max(40, Width - x - reserved), 24);
+            lblUser.SetBounds(x, 35, Math.Max(40, Width - x - 14), 17);
+            lblInfo.SetBounds(14, 60, Math.Max(40, Width - 28 - (Compact ? pillW + 6 : 0)), 19);
         }
 
         protected override void OnResize(EventArgs eventargs)
         {
             base.OnResize(eventargs);
-            if (lblName != null)
-            {
-                lblName.Width = Math.Max(60, Width - 84 - 14 - 34 - 8 - pillW - 8);
-                lblUser.Width = Math.Max(60, Width - 84 - 14);
-                lblInfo.Width = Math.Max(60, Width - 84 - 14);
-            }
+            if (lblInfo != null) ArrangeIdentity();
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { }
@@ -340,9 +349,9 @@ namespace RobloxMultiHub
                 using (SolidBrush b = new SolidBrush(Theme.Panel2)) g.FillPath(b, path);
                 using (Pen pen = new Pen(Selected ? Theme.Accent : Theme.Border, Selected ? 2f : 1f)) g.DrawPath(pen, path);
             }
-            Shapes.Avatar(g, Account, new Rectangle(14, 14, 60, 60));
-
-            Rectangle pr = new Rectangle(Width - 14 - 34 - 8 - pillW, 15, pillW, 24);
+            Shapes.Avatar(g, Account, Compact ? new Rectangle(14, 14, 37, 37) : new Rectangle(14, 10, 48, 48));
+            Rectangle pr = Compact ? new Rectangle(Width - 14 - pillW, 57, pillW, 24)
+                : new Rectangle(Width - 14 - 34 - 8 - pillW, 15, pillW, 24);
             using (GraphicsPath pp = Shapes.Round(pr, 12))
             {
                 using (SolidBrush b = new SolidBrush(Theme.Bg)) g.FillPath(b, pp);

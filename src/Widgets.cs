@@ -26,7 +26,9 @@ namespace RobloxMultiHub
     public class RoundButton : Button
     {
         public string Kind = "";        // "", "primary", "danger", "nav"
-        public bool Active;             // highlighted state of nav / toggle buttons
+        public bool Active;
+        public string Glyph = "";
+        public bool IconOnly;
         public bool LeftAlign;          // left-align the text (sidebar items) instead of centering
         public float Opacity = 1f;      // 0..1, applied while painting (used for show/hide animations)
         public float TextOpacity = 1f;  // text can fade faster than the body while a button shrinks
@@ -143,28 +145,30 @@ namespace RobloxMultiHub
             }
             else if (Kind == "danger")
             {
-                border = Theme.Bad;
+                border = Tint.Mix(Theme.Panel, Theme.Bad, .42f);
+                fill = Tint.Mix(Theme.Panel, Theme.Bad, .07f);
                 text = Theme.Bad;
                 if (hover) fill = Tint.Mix(Theme.Panel2, Theme.Bad, 0.2f);
             }
-            else if (Kind == "nav")
+            else if (Kind == "nav" || Kind == "quiet")
             {
-                if (Active) { fill = Theme.Accent; text = Color.White; }
-                else { fill = hover ? Theme.Panel2 : Theme.Panel; text = hover ? Theme.Text : Theme.Muted; }
+                fill = Active ? Theme.Sel : hover ? Theme.Panel2 : (Parent == null ? Theme.Panel : Parent.BackColor);
+                text = Active ? Theme.Link : hover ? Theme.Text : Theme.Muted;
+                if (Glyph == "Close" && hover) { text = Theme.Bad; fill = Tint.Mix(Theme.Panel, Theme.Bad, .10f); }
                 border = fill;
             }
             else if (Kind == "toggle")
             {
-                // outlined like a normal button, filled when it is the active choice (List / Cards)
-                if (Active) { fill = Theme.Accent; border = Theme.Accent; text = Color.White; }
-                else { fill = Theme.Panel2; border = hover ? Theme.Accent : Theme.Border; text = Theme.Text; }
+                fill = Active ? Theme.Sel : Theme.Panel;
+                border = Active ? Tint.Mix(Theme.Link, Theme.Accent, 0.35f) : hover ? Theme.Link : Theme.Border;
+                text = Active ? Theme.Link : Theme.Muted;
             }
             else if (hover) fill = Tint.Shift(fill, Theme.Dark ? 14 : -10);
             if (pressed) fill = Tint.Shift(fill, -14);
             if (!Enabled) { text = Theme.Muted; fill = Theme.Panel; border = Theme.Border; }
 
             // ---- ease the displayed colours toward the target (smooth hover / active) ----
-            if (!colorsInit) { curFill = fill; curText = text; curBorder = border; colorsInit = true; }
+            if (!colorsInit || !Store.Settings.Animations || Kind == "nav" || Kind == "toggle") { curFill = fill; curText = text; curBorder = border; colorsInit = true; }
             else
             {
                 curFill = Lerp(curFill, fill, 0.28f);
@@ -175,44 +179,9 @@ namespace RobloxMultiHub
             Color drawFill = Fade(curFill, Opacity);
             Color drawBorder = Fade(curBorder, Opacity);
             Color drawText = Fade(curText, Opacity);
-            using (GraphicsPath path = Shapes.Round(r, Math.Min(10, Height / 2)))
+            using (GraphicsPath path = Shapes.Round(r, Math.Min(7, (Math.Min(Width,Height)-1)/2)))
             {
-                if (Kind == "nav")
-                {
-                    // nav body: the plain panel colour, then the active highlight. When a tab is
-                    // clicked the highlight EVOLVES out of the click point (the ripple's origin,
-                    // same clock): the accent fills a circle that grows with the ripple until it
-                    // covers the whole rounded rectangle. The tab being left just dissolves.
-                    using (SolidBrush b = new SolidBrush(hover && !Active ? Theme.Panel2 : Theme.Panel)) g.FillPath(b, path);
-                    if (Active || Wipe > 0.01f)
-                    {
-                        if (Active)
-                        {
-                            float w = Math.Max(0f, Math.Min(1f, CurrentGrow()));
-                            Point o = growAt ?? new Point(Width / 2, Height / 2);
-                            int rr = Math.Max(1, (int)(Math.Sqrt(Width * (double)Width + Height * (double)Height) * w));
-                            g.SetClip(path);
-                            using (System.Drawing.Drawing2D.GraphicsPath c = new System.Drawing.Drawing2D.GraphicsPath())
-                            {
-                                c.AddEllipse(o.X - rr, o.Y - rr, rr * 2, rr * 2);
-                                g.SetClip(c, System.Drawing.Drawing2D.CombineMode.Intersect);
-                            }
-                            using (SolidBrush ab = new SolidBrush(Theme.Accent)) g.FillPath(ab, path);
-                            g.ResetClip();
-                        }
-                        else
-                        {
-                            // dissolving: must ALSO advance here (CurrentGrow), or Wipe stays at its
-                            // stale value forever and the tab keeps its highlight - that was the bug
-                            float w = Math.Max(0f, Math.Min(1f, CurrentGrow()));
-                            int a = (int)(255 * w);
-                            if (a > 2)
-                                using (SolidBrush ab = new SolidBrush(Color.FromArgb(a, Theme.Accent))) g.FillPath(ab, path);
-                        }
-                    }
-                }
-                else
-                    using (SolidBrush b = new SolidBrush(drawFill)) g.FillPath(b, path);
+                using (SolidBrush b = new SolidBrush(drawFill)) g.FillPath(b, path);
                 if (rippling)
                 {
                     float rt = (Environment.TickCount - rippleT0) / (float)RippleMs;
@@ -234,12 +203,28 @@ namespace RobloxMultiHub
                 }
                 if (Diff(curBorder, curFill) > 6)
                     using (Pen pen = new Pen(drawBorder)) g.DrawPath(pen, path);
+                if (Focused && ShowFocusCues)
+                    using (Pen pen = new Pen(Kind == "primary" ? Color.White : Theme.Link, 2)) g.DrawPath(pen, path);
             }
             Rectangle tr = r;
             TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-            if (LeftAlign) { tr = new Rectangle(r.Left + 12, r.Top, r.Width - 16, r.Height); flags |= TextFormatFlags.Left; }
-            else flags |= TextFormatFlags.HorizontalCenter;
-            TextRenderer.DrawText(g, Text, Font, tr, Fade(curText, TextOpacity * Opacity), flags);
+            Color ink = Fade(curText, TextOpacity * Opacity);
+            if (!string.IsNullOrEmpty(Glyph))
+            {
+                int size = Math.Min(Height-5, (int)Math.Round((Kind == "nav" ? 19 : 16) * g.DpiX / 96f));
+                int x = IconOnly ? (Width-size)/2 : Math.Max(7, (int)(12*g.DpiX/96f));
+                if (!IconOnly && !LeftAlign)
+                    x = Math.Max(3, (Width-size-5-TextRenderer.MeasureText(g,Text,Font).Width)/2);
+                InterfaceArt.Icon(g, Glyph, new Rectangle(x, (Height-size)/2, size, size), ink);
+                tr.X = x + size + (LeftAlign ? 10 : 5);
+                tr.Width = Math.Max(1, Width - tr.X - 4);
+            }
+            else if (LeftAlign) tr = new Rectangle(r.Left + 12, r.Top, r.Width - 16, r.Height);
+            if (!IconOnly)
+            {
+                flags |= LeftAlign || !string.IsNullOrEmpty(Glyph) ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
+                TextRenderer.DrawText(g, Text, Font, tr, ink, flags);
+            }
 
             // repaint on the shared clock while anything is in motion; settle = leave the animating set
             if (rippling || growing || Diff(curFill, fill) + Diff(curText, text) + Diff(curBorder, border) > 4) RunAnim();
@@ -252,10 +237,11 @@ namespace RobloxMultiHub
 
         static Color Lerp(Color a, Color b, float t)
         {
-            return Color.FromArgb(
-                (int)(a.R + (b.R - a.R) * t),
-                (int)(a.G + (b.G - a.G) * t),
-                (int)(a.B + (b.B - a.B) * t));
+            return Color.FromArgb(Step(a.R,b.R,t), Step(a.G,b.G,t), Step(a.B,b.B,t));
+        }
+        static int Step(int from, int to, float t)
+        {
+            return Math.Abs(to-from) < 4 ? to : (int)Math.Round(from + (to-from)*t);
         }
 
         static Color Fade(Color c, float o)
@@ -596,7 +582,7 @@ namespace RobloxMultiHub
     // Panel with softly rounded corners (the big cards of the window).
     public class RoundPanel : Panel
     {
-        public int Radius = 14;
+        public int Radius = 11;
 
         public RoundPanel()
         {
@@ -614,7 +600,7 @@ namespace RobloxMultiHub
             using (GraphicsPath path = Shapes.Round(r, Radius))
             {
                 using (SolidBrush b = new SolidBrush(BackColor)) g.FillPath(b, path);
-                using (Pen pen = new Pen(Theme.Dark ? Tint.Shift(BackColor, 10) : Theme.Border)) g.DrawPath(pen, path);
+                using (Pen pen = new Pen(Theme.Dark ? Tint.Mix(BackColor,Theme.Border,0.68f) : Theme.Border)) g.DrawPath(pen, path);
             }
         }
     }
@@ -623,7 +609,29 @@ namespace RobloxMultiHub
     public class RoundTextBox : Control
     {
         readonly TextBox tb = new TextBox();
-        bool focused;
+        bool focused, search;
+        Label hint;
+        public void SearchHint(string placeholder)
+        {
+            search = true;
+            tb.AccessibleName = placeholder;
+            if (hint == null)
+            {
+                // The system cue banner has too little contrast on a dark textbox.
+                hint = new Label { AutoSize = false, UseMnemonic = false, Cursor = Cursors.IBeam,
+                    TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Base };
+                hint.MouseDown += delegate { tb.Focus(); };
+                tb.Controls.Add(hint);
+                tb.Enter += delegate { hint.Visible = false; };
+                tb.Leave += delegate { hint.Visible = tb.TextLength == 0; };
+                tb.TextChanged += delegate { hint.Visible = !tb.Focused && tb.TextLength == 0; };
+            }
+            hint.Text = placeholder;
+            hint.Visible = !tb.Focused && tb.TextLength == 0;
+            ApplyColors();
+            LayoutInner();
+        }
+        public void BeginEdit() { tb.Focus(); tb.SelectAll(); }
 
         public RoundTextBox()
         {
@@ -664,6 +672,7 @@ namespace RobloxMultiHub
         {
             Ui.Tips.SetToolTip(this, text);
             Ui.Tips.SetToolTip(tb, text);
+            if (hint != null) Ui.Tips.SetToolTip(hint, text);
         }
 
         public void ApplyColors()
@@ -671,14 +680,16 @@ namespace RobloxMultiHub
             bool inset = (Tag as string) == "inset";
             tb.BackColor = inset ? Theme.Bg : Theme.Panel2;
             tb.ForeColor = Enabled ? Theme.Text : Theme.Muted;
+            if (hint != null) { hint.BackColor = tb.BackColor; hint.ForeColor = Theme.Muted; }
             Invalidate();
         }
 
         void LayoutInner()
         {
-            tb.Left = 10;
-            tb.Width = Math.Max(10, Width - 20);
+            tb.Left = search ? 31 : 10;
+            tb.Width = Math.Max(10, Width - tb.Left - 10);
             tb.Top = Math.Max(0, (Height - tb.Height) / 2);
+            if (hint != null) hint.SetBounds(-3, 0, tb.ClientSize.Width + 6, tb.ClientSize.Height);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); LayoutInner(); }
@@ -697,7 +708,8 @@ namespace RobloxMultiHub
             using (GraphicsPath path = Shapes.Round(r, 8))
             {
                 using (SolidBrush b = new SolidBrush(inset ? Theme.Bg : Theme.Panel2)) g.FillPath(b, path);
-                using (Pen pen = new Pen(focused ? Theme.Accent : Theme.Border)) g.DrawPath(pen, path);
+                using (Pen pen = new Pen(focused ? Theme.Link : Theme.Border)) g.DrawPath(pen, path);
+                if (search) InterfaceArt.Icon(g, "Search", new Rectangle(9,(Height-15)/2,15,15),Theme.Muted);
             }
         }
     }

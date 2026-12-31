@@ -8,17 +8,14 @@ namespace RobloxMultiHub
     {
         public static bool Dark = true;
         public static Color Bg, Panel, Panel2, Border, Text, Muted, Sel;
-        public static Color Accent = Color.FromArgb(99, 102, 241);
-        public static Color Good = Color.FromArgb(52, 168, 100);
-        public static Color Bad = Color.FromArgb(226, 70, 70);
-        public static Color Warn = Color.FromArgb(235, 160, 30);
-        public static Color Info = Color.FromArgb(70, 150, 235);
-        public static Color Purple = Color.FromArgb(165, 105, 230);
-
+        public static Color Accent, Link, Good, Bad, Warn, Info, Purple;
+        public static readonly Font Section = new Font("Segoe UI Semibold", 11F);
+        public static readonly Font Nav = new Font("Segoe UI Semibold", 10F);
+        public static readonly Font Caption = new Font("Segoe UI Semibold", 8.25F);
         public static readonly Font Base = new Font("Segoe UI", 9F);
         public static readonly Font Bold = new Font("Segoe UI", 9F, FontStyle.Bold);
         public static readonly Font Small = new Font("Segoe UI", 8.25F);
-        public static readonly Font Big = new Font("Segoe UI Semibold", 15F);
+        public static readonly Font Big = new Font("Segoe UI Semibold", 16F);
         public static readonly Font Mono = new Font("Consolas", 8.5F);
         public static readonly Font Stat = new Font("Segoe UI Semibold", 13F);
         public static readonly Font CardName = new Font("Segoe UI Semibold", 10.5F);
@@ -28,28 +25,21 @@ namespace RobloxMultiHub
         public static void Set(bool dark)
         {
             Dark = dark;
-            if (dark)
-            {
-                Bg = Color.FromArgb(21, 23, 28);
-                Panel = Color.FromArgb(30, 33, 40);
-                Panel2 = Color.FromArgb(40, 44, 53);
-                Border = Color.FromArgb(60, 65, 78);
-                Text = Color.FromArgb(232, 235, 240);
-                Muted = Color.FromArgb(146, 153, 168);
-                Sel = Color.FromArgb(54, 62, 98);
-            }
-            else
-            {
-                Bg = Color.FromArgb(238, 240, 245);
-                Panel = Color.White;
-                Panel2 = Color.FromArgb(246, 247, 250);
-                Border = Color.FromArgb(205, 210, 220);
-                Text = Color.FromArgb(28, 31, 38);
-                Muted = Color.FromArgb(98, 106, 124);
-                Sel = Color.FromArgb(212, 221, 255);
-            }
+            Bg = dark ? Color.FromArgb(11, 16, 25) : Color.FromArgb(239, 243, 249);
+            Panel = dark ? Color.FromArgb(19, 26, 39) : Color.White;
+            Panel2 = dark ? Color.FromArgb(29, 39, 56) : Color.FromArgb(245, 248, 252);
+            Border = dark ? Color.FromArgb(48, 62, 83) : Color.FromArgb(209, 219, 232);
+            Text = dark ? Color.FromArgb(240, 245, 254) : Color.FromArgb(21, 34, 55);
+            Muted = dark ? Color.FromArgb(165, 181, 204) : Color.FromArgb(83, 100, 124);
+            Sel = dark ? Color.FromArgb(30, 54, 91) : Color.FromArgb(225, 237, 255);
+            Accent = dark ? Color.FromArgb(43, 100, 224) : Color.FromArgb(31, 91, 212);
+            Link = dark ? Color.FromArgb(132, 181, 255) : Color.FromArgb(23, 85, 192);
+            Good = dark ? Color.FromArgb(79, 216, 169) : Color.FromArgb(7, 118, 84);
+            Bad = dark ? Color.FromArgb(255, 135, 143) : Color.FromArgb(182, 38, 60);
+            Warn = dark ? Color.FromArgb(247, 193, 101) : Color.FromArgb(146, 86, 9);
+            Info = Link;
+            Purple = dark ? Color.FromArgb(187, 163, 252) : Color.FromArgb(108, 65, 180);
         }
-
         // Recursively paints a control tree. Controls carry a role in Tag: "card", "muted", "section", "inset", "rows" ...
         public static void Apply(Control c)
         {
@@ -119,7 +109,7 @@ namespace RobloxMultiHub
             {
                 Color fc = Text;
                 if (tag == "muted") fc = Muted;
-                else if (tag == "section") fc = Accent;
+                else if (tag == "section" || tag == "link") fc = Link;
                 else if (tag == "good") fc = Good;
                 else if (tag == "bad") fc = Bad;
                 else if (tag == "warn") fc = Warn;
@@ -262,6 +252,7 @@ namespace RobloxMultiHub
         {
             Label l = new Label();
             l.Text = text;
+            l.UseMnemonic = false;
             l.AutoSize = true;
             l.Tag = tag;
             l.Font = tag == "section" ? Theme.Bold : (tag == "muted" ? Theme.Small : (tag == "title" ? Theme.Big : Theme.Base));
@@ -378,7 +369,7 @@ namespace RobloxMultiHub
 
         public void Title(string title, string subtitle)
         {
-            Label t = Ui.Lbl(Lang.T(title), "title");
+            Label t = Ui.Lbl(Lang.T(title).Replace("&&", "&"), "title");
             t.Location = new Point(PadX, Y);
             Host.Controls.Add(t);
             Y += 38;
@@ -387,25 +378,20 @@ namespace RobloxMultiHub
 
         public void Section(string text)
         {
-            Y += 14;
-            Panel bar = new Panel();          // small accent tab in front of the heading, for a bit of colour
-            bar.Tag = "accent";
-            bar.Size = new Size(4, 16);
-            bar.Location = new Point(PadX, Y + 2);
-            Host.Controls.Add(bar);
-            Label l = Ui.Lbl(Lang.T(text), "section");
-            l.Location = new Point(PadX + 12, Y);
+            Y += 9;
+            Label l = Ui.Lbl(Lang.T(text), "heading");
+            l.Font = Theme.Section;
+            l.Location = new Point(PadX, Y);
             Host.Controls.Add(l);
-            Y += 24;
-            Panel line = new Panel();
-            line.Tag = "line";
-            line.Height = 1;
-            line.Width = Width - PadX * 2;
-            line.Location = new Point(PadX, Y);
-            Host.Controls.Add(line);
-            Y += 12;
+            int x = PadX + TextRenderer.MeasureText(l.Text, l.Font).Width + 14;
+            if (x < Width - PadX - 20)
+            {
+                Panel line = new Panel { Tag = "line", Height = 1, Width = Width - PadX - x };
+                line.Location = new Point(x, Y + 11);
+                Host.Controls.Add(line);
+            }
+            Y += 33;
         }
-
         // Plain wrapped paragraph (page subtitles and the rare free text).
         public Label Note(string text)
         {

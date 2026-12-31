@@ -31,10 +31,16 @@ namespace RobloxMultiHub
             PageBuilder p = new PageBuilder(page, PageW);
             p.Title("Performance", "Make every Roblox window cheaper for your PC: less CPU and less memory (RAM).");
 
+            // Reserve two lines before the first usage sample arrives. Live totals
+            // and averages must wrap within the page instead of widening it.
+            int contentWidth = p.Width - PageBuilder.PadX * 2;
             lblPerfLive = Ui.Lbl("", "good");
+            lblPerfLive.AutoSize = false;
+            lblPerfLive.Size = new Size(contentWidth, lblPerfLive.Font.Height * 2 + 2);
             p.Row(lblPerfLive);
 
             BuildMemorySection(p);
+            lblMemState.MaximumSize = new Size(contentWidth, 0);
             BuildMaxAltsSection(p);
 
             p.Section("Frame rate");

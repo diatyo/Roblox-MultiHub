@@ -18,7 +18,7 @@ namespace RobloxMultiHub
             Label title = Ui.Lbl(Lang.T("Monitor"), "title");
             title.Location = new Point(PageBuilder.PadX, 14);
             page.Controls.Add(title);
-            Label sub = Ui.Lbl("Every Roblox window this app sees, live - CPU and memory over time, with a preview and quick controls.", "muted");
+            Label sub = Ui.Lbl("Watch each client’s CPU and memory usage. Focus, minimize or close a window here.", "muted");
             sub.AutoSize = false;
             sub.Width = PageW - PageBuilder.PadX * 2;
             sub.Height = 20;
@@ -46,7 +46,24 @@ namespace RobloxMultiHub
         void SizeMonitorHost(Panel page)
         {
             if (monitorHost == null) return;
-            monitorHost.Size = new Size(page.ClientSize.Width - (PageBuilder.PadX - 6) * 2, Math.Max(100, page.ClientSize.Height - 86));
+            monitorHost.Size = new Size(Math.Max(1, page.ClientSize.Width - (PageBuilder.PadX - 6) * 2), Math.Max(100, page.ClientSize.Height - 86));
+            SizeMonitorCards();
+        }
+
+        void SizeMonitorCards()
+        {
+            // Reserve the scrollbar gutter only if we actually need another row.
+            int width = monitorHost.Width;
+            int columns = Math.Max(1, width / 275);
+            if (monCards.Count > columns * (monitorHost.Height / 212))
+            {
+                width -= SystemInformation.VerticalScrollBarWidth + 2;
+                columns = Math.Max(1, width / 268);
+            }
+            int cardWidth = Math.Max(250, width / columns - 12);
+            monitorHost.SuspendLayout();
+            foreach (MonitorCard card in monCards.Values) card.Width = cardWidth;
+            monitorHost.ResumeLayout(true);
         }
 
         void RefreshMonitor()
@@ -91,6 +108,7 @@ namespace RobloxMultiHub
                 card.Dispose();
                 monCards.Remove(pid);
             }
+            SizeMonitorCards();
             monitorHost.ResumeLayout();
             lblMonitorEmpty.Visible = monCards.Count == 0;
         }
@@ -116,6 +134,7 @@ namespace RobloxMultiHub
         public IntPtr Hwnd;
 
         readonly Label name = Ui.Lbl("", "cardname");
+        readonly Label desktop = Ui.Lbl("", "link");
         readonly Label status = Ui.Lbl("", "muted");
         readonly PictureBox thumb = new PictureBox();
         readonly Label cpuLbl = Ui.Lbl("", "");
@@ -129,59 +148,58 @@ namespace RobloxMultiHub
         public MonitorCard(Action<MonitorCard> onFocus, Action<MonitorCard> onMin, Action<MonitorCard> onClose)
         {
             Tag = "card2";
-            Size = new Size(336, 236);
-            Margin = new Padding(8);
+            Size = new Size(336, 200);
+            Margin = new Padding(6);
             BackColor = Theme.Panel2;
-
             name.Font = Theme.CardName;
-            name.Location = new Point(14, 10);
-            name.AutoSize = true;
-            Controls.Add(name);
-
-            status.Location = new Point(14, 32);
-            status.AutoSize = false;
-            status.Size = new Size(308, 18);
-            Controls.Add(status);
-
-            thumb.Location = new Point(15, 52);
-            thumb.Size = new Size(306, 96);
+            name.AutoSize = status.AutoSize = desktop.AutoSize = false;
+            desktop.Font = Theme.Caption;
+            desktop.TextAlign = ContentAlignment.MiddleRight;
+            name.AutoEllipsis = status.AutoEllipsis = true;
+            cpuLbl.AutoSize = ramLbl.AutoSize = upLbl.AutoSize = false;
             thumb.BackColor = Theme.Bg;
-            thumb.SizeMode = PictureBoxSizeMode.Normal;
-            Controls.Add(thumb);
+            thumb.SizeMode = PictureBoxSizeMode.Zoom;
+            thumb.Paint += delegate(object sender, PaintEventArgs e) {
+                if (thumb.Image == null)
+                    TextRenderer.DrawText(e.Graphics, "Preview unavailable", Theme.Small, thumb.ClientRectangle,
+                        Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            };
+            bFocus = Ui.Btn("Focus", 56, delegate { onFocus(this); }, "");
+            bMin = Ui.Btn("Min", 44, delegate { onMin(this); }, "");
+            bClose = Ui.Btn("Close", 54, delegate { onClose(this); }, "danger");
+            Ui.Tips.SetToolTip(bMin, "Minimize this window");
+            Ui.Tips.SetToolTip(bClose, "Close this Roblox window");
+            Controls.AddRange(new Control[] { name, desktop, status, thumb, cpuLbl, cpuSpark, ramLbl, ramSpark, upLbl, bFocus, bMin, bClose });
+            Resize += delegate { PositionControls(); };
+            PositionControls();
+        }
 
-            cpuLbl.Location = new Point(14, 154);
-            cpuLbl.AutoSize = false;
-            cpuLbl.Size = new Size(120, 18);
-            Controls.Add(cpuLbl);
-            cpuSpark.Location = new Point(150, 153);
-            cpuSpark.Size = new Size(170, 18);
-            cpuSpark.BackColor = Theme.Panel2;
-            cpuSpark.LineColor = Theme.Info;
-            Controls.Add(cpuSpark);
+        void PositionControls()
+        {
+            int right = Width - 12;
+            name.SetBounds(10, 7, right - 90, 22);
+            desktop.SetBounds(right - 79, 6, 79, 22);
+            status.SetBounds(10, 29, right - 10, 17);
+            thumb.SetBounds(12, 49, right - 12, 63);
+            cpuLbl.SetBounds(10, 117, 105, 18);
+            ramLbl.SetBounds(10, 138, 105, 18);
+            cpuSpark.SetBounds(119, 117, right - 119, 17);
+            ramSpark.SetBounds(119, 138, right - 119, 17);
+            upLbl.SetBounds(10, 167, right - 174, 21);
+            bFocus.SetBounds(right - 162, 163, 56, 27);
+            bMin.SetBounds(right - 102, 163, 44, 27);
+            bClose.SetBounds(right - 54, 163, 54, 27);
+        }
 
-            ramLbl.Location = new Point(14, 178);
-            ramLbl.AutoSize = false;
-            ramLbl.Size = new Size(120, 18);
-            Controls.Add(ramLbl);
-            ramSpark.Location = new Point(150, 177);
-            ramSpark.Size = new Size(170, 18);
-            ramSpark.BackColor = Theme.Panel2;
-            ramSpark.LineColor = Theme.Purple;
-            Controls.Add(ramSpark);
-
-            upLbl.Location = new Point(14, 206);
-            upLbl.AutoSize = false;
-            upLbl.Size = new Size(110, 22);
-            Controls.Add(upLbl);
-
-            bFocus = Ui.Btn(Lang.T("Focus"), 66, delegate { onFocus(this); }, "");
-            bMin = Ui.Btn(Lang.T("Min"), 54, delegate { onMin(this); }, "");
-            bClose = Ui.Btn(Lang.T("Close"), 64, delegate { onClose(this); }, "danger");
-            bFocus.Height = 24; bMin.Height = 24; bClose.Height = 24;
-            bFocus.Location = new Point(132, 206);
-            bMin.Location = new Point(202, 206);
-            bClose.Location = new Point(260, 206);
-            Controls.Add(bFocus); Controls.Add(bMin); Controls.Add(bClose);
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && thumb.Image != null)
+            {
+                Image image = thumb.Image;
+                thumb.Image = null;
+                image.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         public void Update(WinInfo w, UsageSample s, List<double> cpuH, List<double> ramH, bool active, bool maxAlts)
@@ -190,6 +208,13 @@ namespace RobloxMultiHub
             string nm = string.IsNullOrEmpty(w.Account) ? ("PID " + w.Pid) : w.Account;
             name.Text = nm + (active && maxAlts ? "   ▶ playing" : "");
             name.ForeColor = Theme.Text;
+            int slot = string.IsNullOrEmpty(w.AccountId) ? -1 : Store.Settings.DesktopSlots.IndexOf(w.AccountId);
+            desktop.Text = slot < 0 ? "" : "Desktop " + (slot / 4 + 1);
+            desktop.ForeColor = Theme.Link;
+            thumb.BackColor = Theme.Bg;
+            cpuSpark.BackColor = ramSpark.BackColor = Theme.Panel2;
+            cpuSpark.LineColor = Theme.Info;
+            ramSpark.LineColor = Theme.Purple;
 
             string st;
             if (!w.HasWindow) st = "starting / no window yet";

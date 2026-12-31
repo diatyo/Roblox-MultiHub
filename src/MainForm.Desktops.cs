@@ -15,24 +15,110 @@ namespace RobloxMultiHub
         int desktopAttempts;
         bool arrangingDesktops;
         bool desktopEditorOpen;
+        int previewFirst;
+        Panel previewNav;
+        RoundButton previewBack, previewNext, resetDesktopButton;
+        Label previewCounter;
 
         void BuildDesktopControls(PageBuilder p, LayoutSettings layout)
         {
-            p.Section("Virtual desktops");
-            chkDesktopGrid = Ui.Chk("Auto-arrange 4 windows per desktop (2 x 2)", layout.UseDesktopGrid, null);
+            previewFirst = 0;
+            chkDesktopGrid = Ui.Chk("Auto-arrange 4 windows per desktop (2 × 2)", layout.UseDesktopGrid, null);
             p.Opt("", "Use Desktop 1, 2, 3 and so on in Win+Tab order. Use Assign accounts to choose positions before launch. "
                 + "Each account keeps its slot when closed. Relaunch the account to fill its slot again. "
                 + "MultiHub creates missing desktops, but never deletes them. Pinned and excluded windows stay outside the grid. "
-                + "Turn this off to use the single-desktop layout controls below.", chkDesktopGrid);
+                + "Turn this off for a single desktop and choose the layout on the Display tab.", chkDesktopGrid);
             lblDesktopStatus = Ui.Lbl("", "muted");
             lblDesktopStatus.AutoSize = false;
             lblDesktopStatus.Size = new Size(525, 34);
             lblDesktopStatus.AutoEllipsis = true;
             lblDesktopStatus.TextAlign = ContentAlignment.MiddleLeft;
-            p.Row(Ui.Btn("Assign accounts", 156, delegate { EditDesktopGroups(); }, "primary"),
-                Ui.Btn("Arrange now", 118, delegate { ArrangeNow(); }, ""),
-                Ui.Btn("Reset groups", 116, delegate { ResetDesktopGroups(); }, ""));
-            p.Row(lblDesktopStatus);
+        }
+
+        void PreviewNavigation(PageBuilder p)
+        {
+            previewNav = new BufferedPanel { Tag = "card", Size = new Size(PageW - 2 * PageBuilder.PadX, 32) };
+            previewCounter = Ui.Lbl("", "muted");
+            previewCounter.AutoSize = false;
+            previewCounter.TextAlign = ContentAlignment.MiddleLeft;
+            previewCounter.AutoEllipsis = true;
+            previewBack = Ui.Btn("Previous", 80, delegate { previewFirst -= 2; UpdatePreviewNavigation(); }, "");
+            previewNext = Ui.Btn("Next", 70, delegate { previewFirst += 2; UpdatePreviewNavigation(); }, "");
+            resetDesktopButton = Ui.Btn("Reset groups", 108, delegate { ResetDesktopGroups(); }, "quiet");
+            Ui.Tips.SetToolTip(resetDesktopButton, "Clear assignments and group open windows in list order.");
+            previewNav.Controls.AddRange(new Control[] {previewCounter, previewBack, previewNext, resetDesktopButton});
+            previewNav.Resize += delegate { FitPreviewNavigation(); };
+            p.Add(previewNav);
+        }
+
+        void FitPreviewNavigation()
+        {
+            int edge = previewNav.ClientSize.Width;
+            resetDesktopButton.Left = edge - resetDesktopButton.Width;
+            previewNext.Left = resetDesktopButton.Left - 10 - previewNext.Width;
+            previewBack.Left = previewNext.Left - 6 - previewBack.Width;
+            int limit = previewBack.Visible ? previewBack.Left : resetDesktopButton.Visible ? resetDesktopButton.Left : edge;
+            previewCounter.SetBounds(0, 0, Math.Max(1, limit - 8), previewNav.Height);
+        }
+
+        void ResizeOverview(Panel host)
+        {
+            int margin = previewPanel.Left - host.AutoScrollPosition.X;
+            int width = host.ClientSize.Width - margin * 2;
+            if (width < 160) return;
+            int gap = Math.Max(5, previewNav.Height / 4);
+            int available = host.ClientSize.Height - (previewPanel.Top - host.AutoScrollPosition.Y)
+                - previewNav.Height - lblMinInfo.Height - lblDesktopStatus.Height - gap * 6;
+            int height = Math.Max(6 * previewNav.Height, Math.Min(10 * previewNav.Height, available));
+            previewPanel.Size = new Size(width, height);
+            previewNav.Width = lblDesktopStatus.Width = width;
+            previewNav.Top = previewPanel.Bottom + gap;
+            lblMinInfo.Top = previewNav.Bottom + gap;
+            remeasureButton.Top = lblMinInfo.Top + (lblMinInfo.Height - remeasureButton.Height) / 2;
+            lblDesktopStatus.Top = lblMinInfo.Bottom;
+            lblMinInfo.Width = Math.Max(50, width - (chkDesktopGrid.Checked ? 0 : remeasureButton.Width + 10));
+            remeasureButton.Left = width + previewPanel.Left - remeasureButton.Width;
+            FitPreviewNavigation();
+        }
+
+        void UpdatePreviewNavigation()
+        {
+            if (previewNav == null || previewNav.IsDisposed) return;
+            bool multi = chkDesktopGrid.Checked;
+            var plan = multi ? PlanDesktops() : null;
+            int pages = multi ? Math.Max(1, DesktopGrid.Required(plan.Windows.Count)) : 1;
+            previewFirst = Math.Min(Math.Max(0, previewFirst), (pages - 1) / 2 * 2);
+            previewBack.Visible = previewNext.Visible = pages > 2;
+            previewBack.Enabled = previewFirst > 0;
+            previewNext.Enabled = previewFirst + 2 < pages;
+            bool hasSlots = Store.Settings.DesktopSlots.Any(id => !String.IsNullOrEmpty(id));
+            resetDesktopButton.Visible = multi || hasSlots;
+            resetDesktopButton.Enabled = hasSlots || (multi && plan.Windows.Count > 0);
+            if (!multi) previewCounter.Text = "Single desktop    ·    Change layout options in Display";
+            else if (pages <= 2) previewCounter.Text = GridCount(plan.Windows.Count(w => w != null), "open window") + "    ·    " + plan.Waiting + " reserved";
+            else
+            {
+                string range = previewFirst + 2 > pages ? "Desktop " + pages : "Desktops " + (previewFirst + 1) + "–" + (previewFirst + 2);
+                previewCounter.Text = range + " of " + pages;
+            }
+            ResizeOverview((Panel)previewPanel.Parent);
+            previewPanel.Invalidate();
+        }
+
+        void DesktopPreviewClick(object sender, MouseEventArgs e)
+        {
+            if (!chkDesktopGrid.Checked || e.Button != MouseButtons.Left) return;
+            int pages = Math.Max(1, DesktopGrid.Required(PlanDesktops().Windows.Count));
+            int shown = Math.Min(2, pages - previewFirst);
+            for (int i = 0; i < shown; ++i)
+                if (DesktopCard(i, shown).Contains(e.Location)) { EditDesktopGroups(previewFirst + i); return; }
+        }
+
+        Rectangle DesktopCard(int index, int shown)
+        {
+            int gap = 12;
+            int width = (previewPanel.Width - (shown - 1) * gap) / shown;
+            return new Rectangle(index * (width + gap), 0, Math.Max(1, width - 1), Math.Max(1, previewPanel.Height - 1));
         }
 
         bool SaveDesktopGroups(List<string> slots)
@@ -48,14 +134,17 @@ namespace RobloxMultiHub
             return true;
         }
 
-        void EditDesktopGroups()
+        void EditDesktopGroups(int initialPage = 0)
         {
             if (desktopEditorOpen || arrangingDesktops) return;
             desktopEditorOpen = true;
             try
             {
                 using (var editor = new DesktopAssignmentEditor(Store.Accounts, Store.Settings.DesktopSlots, SaveDesktopGroups))
+                {
+                    editor.SelectDesktop(initialPage);
                     if (!editor.Show(this)) return;
+                }
             }
             finally { desktopEditorOpen = false; }
             RequestDesktopLayout();
@@ -236,69 +325,79 @@ namespace RobloxMultiHub
             finally { arrangingDesktops = false; }
         }
 
-        // Show the first three desktops in Task View order. The table below lists
-        // every planned desktop/slot, including pages beyond the preview.
+        // The slot view uses the same sparse plan as Arrange, including closed accounts.
         void PaintDesktopGrid(Graphics g, MonitorDesc mon, LayoutSettings settings)
         {
             DesktopPlan plan = PlanDesktops();
-            List<WinInfo> tiles = plan.Windows;
-            bool example = tiles.Count == 0;
-            int pages = Math.Max(1, DesktopGrid.Required(tiles.Count));
-            int shown = Math.Min(3, pages);
+            int pages = Math.Max(1, DesktopGrid.Required(plan.Windows.Count));
+            int shown = Math.Min(2, pages - previewFirst);
             Rectangle area = settings.UseWorkArea ? mon.Work : mon.Bounds;
-            List<Rectangle> cells;
-            try { cells = DesktopGrid.Cells(area, settings); }
+            try { DesktopGrid.Cells(area, settings); }
             catch (InvalidOperationException ex)
             {
                 TextRenderer.DrawText(g, ex.Message, Theme.Base, previewPanel.ClientRectangle, Theme.Warn,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
                 return;
             }
-            int width = previewPanel.ClientSize.Width, height = previewPanel.ClientSize.Height;
-            if (width < 100 || height < 90) return;
-            int stride = (width - 12) / shown;
-            double scale = Math.Min((stride - 14.0) / area.Width, (height - 66.0) / area.Height);
-            const TextFormatFlags text = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+            if (previewPanel.Width < 160 || previewPanel.Height < 100) return;
+            const TextFormatFlags text = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            var accountNames = Store.Accounts.Where(a => !String.IsNullOrEmpty(a.Id))
+            var names = Store.Accounts.Where(a => !String.IsNullOrEmpty(a.Id))
                 .GroupBy(a => a.Id).ToDictionary(group => group.Key, group => AppState.Name(group.First()));
-            using (Brush used = new SolidBrush(Color.FromArgb(110, Theme.Accent)))
-            using (Brush empty = new SolidBrush(Theme.Panel2))
-            using (Pen border = new Pen(Theme.Border))
-            using (Pen active = new Pen(Theme.Accent))
-            for (int page = 0; page < shown; page++)
+            for (int i = 0; i < shown; i++)
             {
-                int x = 6 + page * stride;
-                int left = x + (stride - (int)(area.Width * scale)) / 2;
-                int top = 30 + (height - 62 - (int)(area.Height * scale)) / 2;
-                TextRenderer.DrawText(g, "Desktop " + (page + 1), Theme.Bold,
-                    new Rectangle(x, 4, stride, 24), Theme.Text, text);
+                int page = previewFirst + i;
+                Rectangle frame = DesktopCard(i, shown);
+                int pad = Math.Max(10, previewNav.Height * 3 / 8);
+                int gap = Math.Max(6, previewNav.Height / 4);
+                int head = Math.Max(40, Theme.Nav.Height + 21);
+                int w = (frame.Width - 2 * pad - gap) / 2, h = (frame.Height - head - pad - gap) / 2;
+                if (w < 20 || h < 15) continue;
+                using (var path = Shapes.Round(frame, 11))
+                using (var fill = new SolidBrush(Theme.Bg))
+                using (var edge = new Pen(Theme.Border))
+                {
+                    g.FillPath(fill, path);
+                    g.DrawPath(edge, path);
+                }
+                InterfaceArt.Icon(g, "Monitor", new Rectangle(frame.Left + 13, frame.Top + (head - 18)/2, 18, 18), Theme.Link);
+                TextRenderer.DrawText(g, "Desktop " + (page + 1), Theme.Nav,
+                    new Rectangle(frame.Left + 39, frame.Top, frame.Width - 65, head), Theme.Text, text);
+                InterfaceArt.Icon(g, "Edit", new Rectangle(frame.Right - 30, frame.Top + (head-16)/2, 16, 16), Theme.Muted);
+
                 for (int slot = 0; slot < DesktopGrid.Capacity; slot++)
                 {
                     int index = page * DesktopGrid.Capacity + slot;
-                    bool present = example || (index < tiles.Count && tiles[index] != null);
-                    bool waiting = !present && index < plan.Reservations.Count && !string.IsNullOrEmpty(plan.Reservations[index]);
-                    Rectangle c = cells[slot];
-                    Rectangle r = new Rectangle(left + (int)((c.Left - area.Left) * scale), top + (int)((c.Top - area.Top) * scale),
-                        Math.Max(4, (int)(c.Width * scale) - 3), Math.Max(4, (int)(c.Height * scale) - 3));
-                    using (var path = Shapes.Round(r, Math.Min(5, Math.Min(r.Height, r.Width) / 2)))
+                    WinInfo win = index < plan.Windows.Count ? plan.Windows[index] : null;
+                    bool running = win != null;
+                    bool waiting = !running && index < plan.Reservations.Count && !String.IsNullOrEmpty(plan.Reservations[index]);
+                    Rectangle cell = new Rectangle(frame.Left + pad + (slot%2)*(w+gap), frame.Top + head + (slot/2)*(h+gap), w, h);
+                    Color accent = running ? Theme.Good : waiting ? Theme.Link : Theme.Muted;
+                    Color fillColor = running ? Tint.Mix(Theme.Panel, Theme.Good, .09f) : waiting ? Tint.Mix(Theme.Panel, Theme.Link, .09f) : Theme.Panel;
+                    using (var path = Shapes.Round(cell, 7))
+                    using (var fill = new SolidBrush(fillColor))
+                    using (var pen = new Pen(running || waiting ? Tint.Mix(Theme.Border, accent, .32f) : Theme.Border))
                     {
-                        g.FillPath(present ? used : empty, path);
-                        g.DrawPath(present || waiting ? active : border, path);
+                        if (!running && !waiting) pen.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
+                        g.FillPath(fill, path);
+                        g.DrawPath(pen, path);
                     }
-                    string label = present ? (index + 1).ToString() : (waiting ? "Reserved" : "");
-                    if (present && !example && r.Width >= 90) label += "  " + tiles[index].Account;
-                    string name;
-                    if (waiting && accountNames.TryGetValue(plan.Reservations[index], out name))
-                        label = name;
-                    if (r.Height > 14) TextRenderer.DrawText(g, label, Theme.Small, r, waiting ? Theme.Muted : Theme.Text, text);
+                    string label = running ? win.Account : "";
+                    if (running && !String.IsNullOrEmpty(win.AccountId) && names.ContainsKey(win.AccountId))
+                        label = names[win.AccountId];
+                    if (waiting && !names.TryGetValue(plan.Reservations[index], out label)) label = "Unavailable";
+                    if (String.IsNullOrWhiteSpace(label)) label = running ? "Roblox" : "Empty";
+                    int middle = cell.Top + cell.Height / 2;
+                    int line = Math.Min(cell.Height/2, Theme.Bold.Height + 5);
+                    var nameRect = new Rectangle(cell.Left + 10, middle-line, cell.Width-20, line);
+                    if (!running && !waiting) nameRect.Y = middle - line/2;
+                    TextRenderer.DrawText(g, label, running || waiting ? Theme.Bold : Theme.Base, nameRect,
+                        running || waiting ? Theme.Text : Theme.Muted, text | TextFormatFlags.HorizontalCenter);
+                    if (!running && !waiting) continue;
+                    TextRenderer.DrawText(g, running ? "Open" : "Reserved", Theme.Small,
+                        new Rectangle(cell.Left+6, middle, cell.Width-12, line), accent, text | TextFormatFlags.HorizontalCenter);
                 }
             }
-            string summary = example ? "Example  |  4 windows per virtual desktop"
-                : GridCount(tiles.Count(w => w != null), "window") + "  |  " + GridCount(pages, "desktop");
-            if (plan.Waiting > 0) summary += "  |  " + plan.Waiting + " reserved";
-            if (pages > shown) summary += "  |  +" + (pages - shown) + " more in the list";
-            TextRenderer.DrawText(g, summary, Theme.Small, new Rectangle(4, height - 28, width - 8, 24), Theme.Muted, text);
         }
     }
 }

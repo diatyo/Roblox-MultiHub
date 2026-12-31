@@ -83,7 +83,7 @@ namespace RobloxMultiHub
                 Ui.Btn("Close all Roblox processes", 210, delegate { CloseAllForLock(); }, "danger"));
 
             p.Section("Launching");
-            cbMethod = Ui.Cmb(330, "roblox-player link  (recommended, like Account Manager)", "Direct  (starts RobloxPlayerBeta.exe)");
+            cbMethod = Ui.Cmb(330, "roblox-player link (recommended)", "Direct (RobloxPlayerBeta.exe)");
             p.Opt("How Roblox is started.",
                 "roblox-player link: hands a roblox-player: link to Windows, exactly like Roblox Account Manager does (and like clicking Play on the website). Accounts launched this way are not asked for human verification when they join.\n\nDirect: starts RobloxPlayerBeta.exe itself with the login ticket. Roblox can ask accounts launched like that to prove they are human, especially with many accounts. Only use it if the link method does not start Roblox on your PC, or if launching one account closes your other Roblox windows.",
                 Ui.Fld("Launch method", 120), cbMethod);
@@ -138,7 +138,7 @@ namespace RobloxMultiHub
             p.Opt("How often the anti-AFK input runs.",
                 "MultiHub briefly focuses each client it started, skipping the window you are using. With the virtual desktop grid enabled, it finishes the current desktop first, visits the remaining desktops in order and returns to your original window once at the end. Desktop changes are visible.\n\nAutomating input can put your Roblox accounts at risk.",
                 chkAntiAfk, Ui.Fld("Every (minutes)", 110), numAntiAfk);
-            cbAntiAfkAction = Ui.Cmb(330, AntiAfk.ActionNames);
+            cbAntiAfkAction = Ui.Cmb(370, AntiAfk.ActionNames);
             cbAntiAfkAction.SelectedIndex = Math.Max(0, Array.IndexOf(AntiAfk.ActionIds, S.AntiAfkAction));
             p.Opt("Which input is sent.",
                 "Mouse nudge (recommended): moves the mouse a few pixels and back. It resets Roblox's idle timer but does NOT move your character, so auto-hatch, auto-farm and AFK setups keep running.\n\nJump (Space): the older behaviour - the character jumps once. Simple, but a jump can briefly move you off an egg / spot and interrupt auto-hatch.\n\nZoom camera (I then O): zooms in and back out. No character movement; use it if mouse nudge does not work in a game.",
@@ -149,12 +149,15 @@ namespace RobloxMultiHub
             p.Opt("Posts short messages to a channel you choose.",
                 "OFF by default. Create a webhook in your Discord server (Server settings - Integrations - Webhooks - New Webhook - Copy URL) and paste it below. MultiHub then posts short alerts to that channel. The URL is only ever sent to Discord and is stored locally; treat it like a password - anyone with it can post to that channel.",
                 chkWebhook);
-            tbWebhook = Ui.Txt(330, S.WebhookUrl);
+            // Fit the masked field around the translated action and its help icon.
+            var testWebhook = Ui.Btn("Send a test message", 146, delegate { SendWebhookTest(); }, "");
+            var webhookLabel = Ui.Fld("Webhook URL", 120);
+            int fieldSpace = p.Width - 2 * PageBuilder.PadX - webhookLabel.Width - testWebhook.Width - 48;
+            tbWebhook = Ui.Txt(Math.Max(120, fieldSpace), S.WebhookUrl);
             tbWebhook.UseSystemPasswordChar = true;
             p.Opt("Paste your webhook URL.",
                 "Looks like https://discord.com/api/webhooks/123.../abc... . Use 'Send a test message' to check it works.",
-                Ui.Fld("Webhook URL", 120), tbWebhook,
-                Ui.Btn("Send a test message", 170, delegate { SendWebhookTest(); }, ""));
+                webhookLabel, tbWebhook, testWebhook);
             chkWebhookCrash = Ui.Chk("A client closed unexpectedly (crash / kick)", S.WebhookCrash, null);
             p.Opt("A window disappeared on its own.",
                 "Posted when a Roblox window that MultiHub launched closes without you asking - a crash, a kick, or a disconnect. Windows you close yourself are never reported.",
@@ -332,10 +335,10 @@ namespace RobloxMultiHub
                 Ui.Btn("Check for updates now", 200, delegate { CheckUpdatesNow(); }, ""));
 
             p.Section("Advanced");
-            tbLauncherUrl = Ui.Txt(290, S.PlaceLauncherUrl);
+            tbLauncherUrl = Ui.Txt(318, S.PlaceLauncherUrl);
             p.Opt("Only change if Roblox moves it.",
                 "The address the app uses to ask Roblox for a game session. Only change it if launching stops working after a Roblox change and you know the new address. 'Reset' restores the default.",
-                Ui.Fld("Place launcher URL", 130), tbLauncherUrl,
+                Ui.Fld("Place launcher URL", 114), tbLauncherUrl,
                 Ui.Btn("Reset", 70, delegate { tbLauncherUrl.Text = "https://assetgame.roblox.com/game/PlaceLauncher.ashx"; }, ""));
 
             p.Section("Support this project");

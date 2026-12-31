@@ -7,10 +7,22 @@ This is [diatyo’s fork](https://github.com/diatyo/Roblox-MultiHub) of [Roblox 
 > **Account risk**
 > Roblox restricts running multiple game clients on one device and automating gameplay. Review [Roblox’s third-party program rules](https://en.help.roblox.com/hc/en-us/articles/56300668614548-Third-Party-Programs-and-Your-Roblox-Account) before use. Never share session cookies or account files.
 
+## Workspace
+
+![Home showing two desktop groups, account selections and resource usage](docs/images/workspace.png)
+
+Select a desktop on **Home** to review its accounts in **Launch**. You can check the game or server and see which accounts are ready before starting the group.
+
+- **Accounts** shows each account’s desktop and status. Use the checkboxes to select accounts without holding Ctrl. **Ctrl + F** opens search, and **Select all** applies to the filtered list.
+- **Layout** separates the desktop overview, display settings and window controls. Select a desktop in **Overview** to edit its slots.
+- **Monitor** shows each client’s desktop, CPU and memory usage alongside window controls. Use the sun or moon button in the top bar to switch themes.
+
+[Launch preview](docs/images/launch.png) · [Layout preview](docs/images/layout.png). Screenshots use simulated accounts with automatic placement enabled.
+
 ## Virtual desktop groups
 
 1. **Layout → Assign accounts** lets you reserve the four slots before launching. Select a desktop, fill its slots and save. Picking an account assigned elsewhere swaps the positions. Closing a client leaves its slot reserved.
-2. **Layout → Auto-arrange 4 windows per desktop** is off by default. Turn it on to place windows in a 2×2 grid on your selected monitor. MultiHub follows the order in **Win + Tab** and creates missing desktops as needed. It never deletes a desktop.
+2. **Layout → Overview → Auto-arrange 4 windows per desktop** is off by default. Turn it on to place windows in a 2×2 grid on your selected monitor. MultiHub follows the order in **Win + Tab** and creates missing desktops as needed. It never deletes a desktop.
 3. **Launch → Launch by desktop** queues the chosen group in slot order and skips accounts already running in MultiHub. Your manual account selection stays intact.
 
 For example, if the second window on Desktop 1 closes, the top-right slot stays empty. Accounts on Desktop 2 keep their positions. Relaunching that account fills the gap, even if the launch order changes.

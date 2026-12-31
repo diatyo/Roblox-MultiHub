@@ -25,99 +25,202 @@ namespace RobloxMultiHub
 
         const int PageW = 600;
 
+        const int LaunchWidth = 556;
+        const AnchorStyles StretchAcross = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        const AnchorStyles PinRight = AnchorStyles.Top | AnchorStyles.Right;
+        Panel launchBoard, launchOptions, launchJobRow;
+        Label lblLaunchField;
+        RoundButton btnSaveLaunch, btnSearchLaunch;
+
+        // The canvas follows the host width. Only the extra Job ID row changes its height.
+        static void LaunchItem(Control host, Control control, int x, int y, int width, int height,
+                               AnchorStyles anchor = AnchorStyles.Top | AnchorStyles.Left)
+        {
+            control.AutoSize = false;
+            control.SetBounds(x, y, width, height);
+            control.Anchor = anchor;
+            host.Controls.Add(control);
+        }
+
+        static Label LaunchLabel(string caption, string role, Font font)
+        {
+            Label label = Ui.Lbl(Lang.T(caption), role);
+            label.Font = font;
+            label.UseMnemonic = false;
+            label.AutoEllipsis = true;
+            label.TextAlign = ContentAlignment.MiddleLeft;
+            return label;
+        }
+
+        // A real radio group retains tab, arrow keys and accessibility semantics.
+        sealed class DestinationChoice : RadioButton
+        {
+            bool hot;
+            internal DestinationChoice(string text, bool selected, string explanation)
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer |
+                         ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+                AutoSize = false;
+                Text = Lang.T(text);
+                Checked = selected;
+                Cursor = Cursors.Hand;
+                AccessibleDescription = explanation;
+                Ui.Tips.SetToolTip(this, explanation);
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Invalidate(); }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                if (Width < 8 || Height < 8) return;
+                var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
+                using (var path = Shapes.Round(bounds, 7))
+                using (var brush = new SolidBrush(Checked ? Theme.Sel : (hot ? Theme.Panel2 : Theme.Panel)))
+                using (var pen = new Pen(Focused && ShowFocusCues ? Theme.Link : Checked ? Theme.Accent : Theme.Border))
+                {
+                    g.FillPath(brush, path);
+                    g.DrawPath(pen, path);
+                }
+                TextRenderer.DrawText(g, Text, Checked ? Theme.Bold : Theme.Base, bounds,
+                    Checked ? Theme.Link : hot ? Theme.Text : Theme.Muted,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            }
+        }
+
         void BuildLaunchPage()
         {
             Panel page = NewPage("Launch");
-            PageBuilder p = new PageBuilder(page, PageW);
-            p.Title("Launch / Join", "Set a destination below, then launch a desktop group or your manual selection.");
-            BuildDesktopLaunch(p);
+            page.AutoScroll = true;
+            page.Padding = new Padding(PageBuilder.PadX, 16, PageBuilder.PadX, 12);
+            // The page host is briefly 200 px wide during construction and page changes.
+            // Don't let anchor math collapse edit fields to zero and permanently lose
+            // the gap between them and the buttons pinned to the right.
+            launchBoard = new BufferedPanel { Tag = "card", Width = LaunchWidth, Height = 490,
+                MinimumSize = new Size(458, 0) };
+            launchBoard.SuspendLayout();
+            LaunchItem(launchBoard, LaunchLabel("Launch", "title", Theme.Big), 0, 0, LaunchWidth, 32, StretchAcross);
+            BuildDesktopLaunch(launchBoard);
 
-            p.Section("Where should they go?");
+            LaunchItem(launchBoard, LaunchLabel("Destination", "", Theme.Section), 0, 199, 210, 30);
+            btnSaveLaunch = Ui.Btn("Save to selected accounts", 184, delegate { SaveToSelected(); }, "");
+            Ui.Tips.SetToolTip(btnSaveLaunch, "Save this place and optional Job ID to the accounts selected on the left. A blank place clears their saved game.");
+            LaunchItem(launchBoard, btnSaveLaunch, LaunchWidth - 186, 199, 186, 30, PinRight);
 
-            rbGame = Ui.Rad("Join a game", Store.Settings.LastMode == "Game" || string.IsNullOrEmpty(Store.Settings.LastMode), null);
-            p.Opt("Roblox picks any public server.",
-                "Starts the game exactly like pressing Play on the website: Roblox chooses a public server for every account.\n\nEnter the game's Place ID in the box below, or paste its roblox.com/games/... link - the app finds the Place ID itself. Games you launched before are remembered in the drop-down list.",
-                rbGame);
-            cbPlace = new DarkCombo();
-            cbPlace.DropDownStyle = ComboBoxStyle.DropDown;
-            cbPlace.Width = 250;
-            cbPlace.Text = Store.Settings.LastPlaceId;
-            p.Opt("Type the Place ID, or search by name.",
-                "Paste a number such as 920587237 or a full roblox.com/games/... link - the app finds the Place ID itself. Games you launched before are in the drop-down list.\n\nOr press 'Search game...' to look a game up by name: a popup lists the matches with their players online, and the one you pick is filled in here.",
-                Ui.Fld("Place ID or link", 120), cbPlace, Ui.Btn("Search game...", 120, delegate { SearchGameForLaunch(); }, ""));
+            var modes = new BufferedPanel { Tag = "card" };
+            LaunchItem(launchBoard, modes, 0, 239, LaunchWidth, 34, StretchAcross);
+            string mode = Store.Settings.LastMode;
+            rbGame = new DestinationChoice("Public game", mode == "Game", "Roblox chooses an available server for each account.");
+            rbJob = new DestinationChoice("Specific server", mode == "Job", "Pick a public server or paste its Job ID to join that exact server.");
+            rbPrivate = new DestinationChoice("Private server", mode == "Private", "Use an invitation or share link for a private server.");
+            rbFollow = new DestinationChoice("Follow player", mode == "Follow", "Join a player who allows others to join their current game.");
+            var choices = new RadioButton[] { rbGame, rbJob, rbPrivate, rbFollow };
+            modes.Controls.AddRange(choices);
+            EventHandler positionModes = delegate
+            {
+                int gap = Math.Max(4, modes.Height / 6);
+                for (int i = 0; i < choices.Length; i++)
+                {
+                    int start = i * (modes.Width + gap) / choices.Length;
+                    int end = (i + 1) * (modes.Width + gap) / choices.Length;
+                    choices[i].SetBounds(start, 0, Math.Max(1, end - start - gap), modes.Height);
+                }
+            };
+            modes.SizeChanged += positionModes;
+            positionModes(null, EventArgs.Empty);
+
+            lblLaunchField = LaunchLabel("Place ID or link", "", Theme.Base);
+            LaunchItem(launchBoard, lblLaunchField, 0, 283, 108, 30);
+            cbPlace = new DarkCombo { DropDownStyle = ComboBoxStyle.DropDown, Text = Store.Settings.LastPlaceId,
+                                      AccessibleName = "Place ID or game link" };
+            Ui.Tips.SetToolTip(cbPlace, "Enter a Place ID, paste a game URL or select a recently played game.");
+            LaunchItem(launchBoard, cbPlace, 114, 284, 318, 28, StretchAcross);
+            btnSearchLaunch = Ui.Btn("Search", 114, delegate { SearchGameForLaunch(); }, "");
+            btnSearchLaunch.Glyph = "Search";
+            Ui.Tips.SetToolTip(btnSearchLaunch, "Search for a game by name.");
+            LaunchItem(launchBoard, btnSearchLaunch, 442, 283, 114, 30, PinRight);
             RefreshRecentCombo();
 
-            rbJob = Ui.Rad("Join a specific server", Store.Settings.LastMode == "Job", null);
-            p.Opt("Put accounts into one exact server.",
-                "Joins one specific server, identified by its Job ID. This is how you get several accounts into the SAME server.\n\nPick a server on the Servers page, paste a Job ID yourself, or press 'Random server' to let the app choose an open public server of the Place ID above.",
-                rbJob);
-            tbJob = Ui.Txt(170, Store.Settings.LastJobId);
-            btnRandom = Ui.Btn("Random", 80, delegate { PickRandomServer(); }, "");
-            p.Opt("Pick a server, or let the app choose.",
-                "'Pick server...' opens the running servers of the game above in a popup. Sort them by fewest players, most players, lowest ping or highest FPS, then pick one. 'Random' picks any open public server. You can also paste a Job ID yourself.",
-                Ui.Fld("Job ID", 120), tbJob, btnRandom, Ui.Btn("Pick server...", 110, delegate { PickServerForLaunch(); }, ""));
+            tbPrivate = Ui.Txt(442, Store.Settings.LastPrivate);
+            tbPrivate.AccessibleName = "Private server link";
+            tbPrivate.Tip("Paste the full private server or share link. Your accounts need permission to join.");
+            LaunchItem(launchBoard, tbPrivate, 114, 284, 442, 28, StretchAcross);
+            tbFollow = Ui.Txt(442, Store.Settings.LastFollow);
+            tbFollow.AccessibleName = "Roblox username";
+            tbFollow.Tip("Enter the Roblox username of the player you want to join.");
+            LaunchItem(launchBoard, tbFollow, 114, 284, 442, 28, StretchAcross);
 
-            rbPrivate = Ui.Rad("Join a private server", Store.Settings.LastMode == "Private", null);
-            p.Opt("Join a VIP / private server.",
-                "Needs a private server link that the account is allowed to use (as owner or invited).\n\nBoth old links (...?privateServerLinkCode=...) and new share links (roblox.com/share?code=...&type=Server) work. The first selected account is used to resolve a share link.",
-                rbPrivate);
-            tbPrivate = Ui.Txt(340, Store.Settings.LastPrivate);
-            p.Row(Ui.Fld("Private server link", 120), tbPrivate);
+            launchJobRow = new BufferedPanel { Tag = "card" };
+            LaunchItem(launchBoard, launchJobRow, 0, 322, LaunchWidth, 39, StretchAcross);
+            LaunchItem(launchJobRow, LaunchLabel("Job ID", "", Theme.Base), 0, 0, 108, 30);
+            tbJob = Ui.Txt(232, Store.Settings.LastJobId);
+            tbJob.AccessibleName = "Server Job ID";
+            tbJob.Tip("Paste the server's Job ID or use a button to choose an open server for this game.");
+            LaunchItem(launchJobRow, tbJob, 114, 1, 232, 28, StretchAcross);
+            btnRandom = Ui.Btn("Random", 76, delegate { PickRandomServer(); }, "");
+            LaunchItem(launchJobRow, btnRandom, 356, 0, 76, 30, PinRight);
+            LaunchItem(launchJobRow, Ui.Btn("Pick server...", 114, delegate { PickServerForLaunch(); }, ""), 442, 0, 114, 30, PinRight);
 
-            rbFollow = Ui.Rad("Follow a player", Store.Settings.LastMode == "Follow", null);
-            p.Opt("Join the game a player is in.",
-                "Type a Roblox username. The accounts join the game that player is playing right now. This only works if the player is in a game and their privacy settings allow joining them. The app warns you when the player does not look joinable.",
-                rbFollow);
-            tbFollow = Ui.Txt(230, Store.Settings.LastFollow);
-            p.Row(Ui.Fld("Roblox username", 120), tbFollow);
-
-            EventHandler modeChanged = delegate { UpdateLaunchModeUi(); };
-            rbGame.CheckedChanged += modeChanged;
-            rbJob.CheckedChanged += modeChanged;
-            rbPrivate.CheckedChanged += modeChanged;
-            rbFollow.CheckedChanged += modeChanged;
-            if (!rbGame.Checked && !rbJob.Checked && !rbPrivate.Checked && !rbFollow.Checked) rbGame.Checked = true;
-
-            p.Section("Launch options");
-            numDelay = Ui.Num(0, 600, Store.Settings.LaunchDelaySec, 70);
-            numDelay.ValueChanged += delegate { Store.Settings.LaunchDelaySec = (int)numDelay.Value; Store.SaveSettings(); };
-            p.Opt("Pause between accounts.",
-                "Starting many clients at the same instant often makes some of them fail to load. 6-10 seconds is a good default; lower it on a fast PC, raise it if windows fail to start.",
-                Ui.Fld("Seconds between accounts", 190), numDelay);
-
-            chkUseSaved = Ui.Chk("Use each account's own game when it has one", Store.Settings.UseSavedPerAccount, null);
+            launchOptions = new BufferedPanel { Tag = "card" };
+            LaunchItem(launchBoard, launchOptions, 0, 322, LaunchWidth, 131, StretchAcross);
+            chkUseSaved = Ui.Chk(Lang.T("Prefer saved games"), Store.Settings.UseSavedPerAccount, null);
             chkUseSaved.CheckedChanged += delegate { Store.Settings.UseSavedPerAccount = chkUseSaved.Checked; Store.SaveSettings(); };
-            p.Opt("Accounts with their own game ignore this.",
-                "Every account can have its own game (game field on the account card, or Edit account). With this ticked, those accounts join their own game while the others use the choice above. If every selected account has its own game, the form above is not needed at all.",
-                chkUseSaved);
+            string preference = "Accounts with a saved game use it instead of this destination. If all accounts have one, you can leave the destination blank.";
+            Ui.Tips.SetToolTip(chkUseSaved, preference);
+            LaunchItem(launchOptions, chkUseSaved, 0, 0, 149, 28);
+            LaunchItem(launchOptions, new InfoIcon(preference), 150, 4, 20, 20);
+            numDelay = Ui.Num(0, 600, Store.Settings.LaunchDelaySec, 68);
+            numDelay.AccessibleName = "Seconds between launches";
+            numDelay.ValueChanged += delegate { Store.Settings.LaunchDelaySec = (int)numDelay.Value; Store.SaveSettings(); };
+            Ui.Tips.SetToolTip(numDelay, "Wait this many seconds before starting the next account.");
+            var seconds = LaunchLabel("Delay (seconds)", "muted", Theme.Base);
+            seconds.TextAlign = ContentAlignment.MiddleRight;
+            LaunchItem(launchOptions, seconds, 340, 0, 138, 28, PinRight);
+            LaunchItem(launchOptions, numDelay, 488, Math.Max(0, (28 - numDelay.Height) / 2), 68, numDelay.Height, PinRight);
 
-            p.Opt("Remember this Place / Job on the selection.",
-                "Copies the Place ID (and Job ID, if 'specific server' is chosen) above into the game field of every selected account, so 'Launch selected' can send every account to its own favourite game later.",
-                Ui.Btn("Save to selected accounts", 200, delegate { SaveToSelected(); }, ""));
-
-            p.Section("Manual launch");
-            lblLaunchSel = Ui.Lbl("Select accounts on the left for manual launch.", "warn");
-            lblLaunchSel.UseMnemonic = false;
-            p.Row(lblLaunchSel);
-            btnLaunch = Ui.Btn("Launch selected", 150, delegate { LaunchSelected(); }, "primary");
-            btnLaunchAll = Ui.Btn("Launch all listed", 150, delegate { LaunchAllListed(); }, "");
-            btnStop = Ui.Btn("Stop", 80, delegate { StopLaunch(); }, "danger");
+            LaunchItem(launchOptions, new Panel { Tag = "line" }, 0, 43, LaunchWidth, 1, StretchAcross);
+            LaunchItem(launchOptions, LaunchLabel("Manual launch", "", Theme.Section), 0, 55, 140, 27);
+            lblLaunchSel = LaunchLabel("Select accounts on the left", "muted", Theme.Base);
+            lblLaunchSel.TextAlign = ContentAlignment.MiddleRight;
+            LaunchItem(launchOptions, lblLaunchSel, 142, 55, 414, 27, StretchAcross);
+            btnLaunch = Ui.Btn("Launch selected", 140, delegate { LaunchSelected(); }, "");
+            btnLaunchAll = Ui.Btn("Launch all listed", 140, delegate { LaunchAllListed(); }, "");
+            btnStop = Ui.Btn("Stop queue", 98, delegate { StopLaunch(); }, "danger");
             btnStop.Enabled = false;
-            p.Opt("Starts the accounts one after another.",
-                "'Launch selected' starts the accounts you clicked. 'Launch all listed' uses the visible account list. Neither depends on the desktop picker above. 'Stop' ends the sequence after the current account.",
-                btnLaunch, btnLaunchAll, btnStop);
+            Ui.Tips.SetToolTip(btnLaunch, "Start just the accounts selected on the left.");
+            Ui.Tips.SetToolTip(btnLaunchAll, "Start every account visible under the current filters, including unselected accounts.");
+            Ui.Tips.SetToolTip(btnStop, "Stop the queue after the current account.");
+            LaunchItem(launchOptions, btnLaunch, 0, 92, 163, 32);
+            LaunchItem(launchOptions, btnLaunchAll, 172, 92, 163, 32);
+            LaunchItem(launchOptions, btnStop, 458, 92, 98, 32, PinRight);
 
+            if (!choices.Any(r => r.Checked)) rbGame.Checked = true;
+            foreach (RadioButton choice in choices)
+                choice.CheckedChanged += delegate(object sender, EventArgs e)
+                {
+                    if (((RadioButton)sender).Checked) UpdateLaunchModeUi();
+                };
             UpdateLaunchModeUi();
+            launchBoard.ResumeLayout(true);
+            launchBoard.Dock = DockStyle.Top;
+            page.Controls.Add(launchBoard);
         }
 
         void UpdateLaunchModeUi()
         {
             if (cbPlace == null) return;
-            cbPlace.Enabled = rbGame.Checked || rbJob.Checked;
-            tbJob.Enabled = rbJob.Checked;
-            btnRandom.Enabled = rbJob.Checked;
-            tbPrivate.Enabled = rbPrivate.Checked;
-            tbFollow.Enabled = rbFollow.Checked;
+            bool place = rbGame.Checked || rbJob.Checked;
+            // Keep the editable combo enabled while hidden. DarkCombo otherwise
+            // changes its style, which can replace a pasted link with empty text.
+            cbPlace.Visible = btnSearchLaunch.Visible = btnSaveLaunch.Visible = place;
+            tbPrivate.Visible = rbPrivate.Checked;
+            tbFollow.Visible = rbFollow.Checked;
+            lblLaunchField.Text = Lang.T(place ? "Place ID or link" : rbPrivate.Checked ? "Server link" : "Username");
+            launchJobRow.Visible = rbJob.Checked;
+            launchOptions.Top = rbJob.Checked ? launchJobRow.Bottom : launchJobRow.Top;
+            launchBoard.Height = launchOptions.Bottom;
         }
 
         // Called whenever the selection in the account list changes.
@@ -125,20 +228,14 @@ namespace RobloxMultiHub
         {
             if (lblLaunchSel == null) return;
             List<Account> sel = SelectedAccounts();
-            if (sel.Count == 0)
-            {
-                lblLaunchSel.Text = "Selected accounts: none - click accounts in the list on the left (Ctrl / Shift for several).";
-                lblLaunchSel.Tag = "warn";
-                lblLaunchSel.ForeColor = Theme.Warn;
-            }
-            else
-            {
-                string names = string.Join(", ", sel.Take(4).Select(a => AppState.Name(a)).ToArray());
-                if (sel.Count > 4) names += " ... (+" + (sel.Count - 4) + ")";
-                lblLaunchSel.Text = "Selected accounts (" + sel.Count + "): " + names;
-                lblLaunchSel.Tag = "good";
-                lblLaunchSel.ForeColor = Theme.Good;
-            }
+            string summary = sel.Count == 0 ? "Select accounts on the left" :
+                sel.Count + " selected   ·   " + string.Join(", ", sel.Take(4).Select(a => AppState.Name(a)).ToArray())
+                + (sel.Count > 4 ? "  +" + (sel.Count - 4) : "");
+            lblLaunchSel.Text = summary;
+            Ui.Tips.SetToolTip(lblLaunchSel, summary);
+            btnSaveLaunch.Enabled = !launching && sel.Count > 0;
+            btnLaunch.Enabled = !launching && sel.Count > 0;
+            btnLaunchAll.Enabled = !launching && FilteredAccounts().Count > 0;
         }
 
         void RefreshRecentCombo()
@@ -230,7 +327,7 @@ namespace RobloxMultiHub
         void PickServerForLaunch()
         {
             long pid = Util.ParsePlaceId(cbPlace.Text);
-            if (pid <= 0) { AddLog("Choose a game first: type its Place ID or press 'Search game...'."); return; }
+            if (pid <= 0) { AddLog("Enter a Place ID or use Search to choose a game first."); return; }
             string job = Pickers.PickServer(this, pid, AnyCookie());
             if (job == null) return;
             tbJob.Text = job;
@@ -396,8 +493,8 @@ namespace RobloxMultiHub
         void SetLaunching(bool on)
         {
             launching = on;
-            if (btnLaunch != null) btnLaunch.Enabled = !on;
-            if (btnLaunchAll != null) btnLaunchAll.Enabled = !on;
+            UpdateFooterButtons();
+            OnAccountSelectionChanged();
             if (btnStop != null) btnStop.Enabled = on;
             RefreshDesktopPicker();
         }

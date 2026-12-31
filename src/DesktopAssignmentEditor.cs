@@ -59,7 +59,6 @@ namespace RobloxMultiHub
         readonly ListBox pages;
         readonly Label title, help, total;
         readonly DarkCombo[] picks = new DarkCombo[DesktopGrid.Capacity];
-        readonly Label[] positions = new Label[DesktopGrid.Capacity];
         readonly Func<List<string>, bool> commit;
         bool filling;
         const int Capacity = DesktopGrid.Capacity;
@@ -84,11 +83,11 @@ namespace RobloxMultiHub
             form.SuspendLayout();
             Label heading = Dialogs.Put(form, Ui.Lbl("Assign accounts", ""), 22, 16);
             heading.Font = Theme.Big;
-            Dialogs.Put(form, Ui.Lbl("Choose the desktop and position for each saved account. You can do this before launching Roblox.", "muted"), 24, 51);
+            Dialogs.Put(form, Ui.Lbl("Set a position for each account before launch. Saved positions stay reserved when you close Roblox.", "muted"), 24, 51);
             pages = Dialogs.Put(form, new ListBox {
-                DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 36, Width = 178, Height = 252,
+                DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 42, Width = 178, Height = 252,
                 BorderStyle = BorderStyle.None, IntegralHeight = false, BackColor = Theme.Panel,
-                ForeColor = Theme.Text, Font = Theme.Base, AccessibleName = "Virtual desktops"
+                ForeColor = Theme.Text, Font = Theme.Base, AccessibleName = "Virtual desktops", Cursor = Cursors.Hand
             }, 24, 88);
             pages.DrawItem += DrawPage;
             pages.SelectedIndexChanged += delegate { if (!filling) RefreshPage(""); };
@@ -97,8 +96,8 @@ namespace RobloxMultiHub
                 pages.Items.Add("Desktop " + draft.Count);
                 pages.SelectedIndex = draft.Count - 1;
             }, ""), 24, 350);
-            title = Dialogs.Put(form, Ui.Lbl("", ""), 224, 93);
-            title.Font = Theme.CardName;
+            title = Dialogs.Put(form, Ui.Lbl("", ""), 222, 90);
+            title.Font = Theme.Section;
             Dialogs.Put(form, Ui.Btn("Clear desktop", 128, delegate {
                 draft.ClearDesktop(pages.SelectedIndex);
                 RefreshPage("Assignments cleared on this desktop. Save to apply.");
@@ -109,10 +108,21 @@ namespace RobloxMultiHub
                 int local = i;
                 var card = new RoundPanel { Tag = "card", Radius = 11, Size = new Size(259, 94),
                     Location = new Point(224 + (i % 2) * 271, 132 + i / 2 * 106) };
-                positions[i] = Ui.Lbl(Place[i], "");
-                positions[i].Location = new Point(12, 13);
-                positions[i].Font = Theme.Bold;
-                card.Controls.Add(positions[i]);
+                var position = Ui.Lbl((i + 1) + "    " + Place[i], "");
+                position.Location = new Point(36, 13);
+                position.Font = Theme.Bold;
+                card.Controls.Add(position);
+                card.Paint += delegate(object sender, PaintEventArgs e)
+                {
+                    // Highlight this slot in a miniature of the two-by-two grid.
+                    int side = Math.Max(4, position.Height * 2 / 5);
+                    int x = position.Left - 3 * side - 3, y = position.Top + position.Height / 2 - side - 1;
+                    using (var active = new SolidBrush(Theme.Link))
+                    using (var idle = new SolidBrush(Tint.Mix(Theme.Border, Theme.Muted, .18f)))
+                        for (int slot = 0; slot < Capacity; slot++)
+                            e.Graphics.FillRectangle(slot == local ? active : idle, x + slot % 2 * (side + 2),
+                                y + slot / 2 * (side + 2), side, side);
+                };
                 var box = new DarkCombo { Width = 233, DropDownWidth = 328, Location = new Point(13, 44),
                     MaxDropDownItems = 12, AccessibleName = Place[i] + " account" };
                 picks[i] = box;
@@ -153,16 +163,19 @@ namespace RobloxMultiHub
             bool selected = (e.State & DrawItemState.Selected) != 0;
             using (var brush = new SolidBrush(selected ? Theme.Sel : Theme.Panel))
                 e.Graphics.FillRectangle(brush, e.Bounds);
-            if (selected)
-                using (var brush = new SolidBrush(Theme.Accent))
-                    e.Graphics.FillRectangle(brush, e.Bounds.Left, e.Bounds.Top, 3, e.Bounds.Height);
             int count = 0;
             for (int i = 0; i < Capacity; i++) if (draft[e.Index * Capacity + i].Length != 0) count++;
             Rectangle r = Rectangle.Inflate(e.Bounds, -10, 0);
+            int size = pages.Font.Height + 2;
+            InterfaceArt.Icon(e.Graphics, "Layout", new Rectangle(r.Left, r.Top + (r.Height - size) / 2, size, size),
+                selected ? Theme.Link : Theme.Muted);
+            r.X += size + 6;
+            r.Width -= size + 6;
             TextRenderer.DrawText(e.Graphics, pages.Items[e.Index].ToString(), selected ? Theme.Bold : Theme.Base,
-                r, Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-            TextRenderer.DrawText(e.Graphics, count + "/4", Theme.Small, r, selected ? Theme.Text : Theme.Muted,
+                r, selected ? Theme.Link : Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(e.Graphics, count + "/" + Capacity, Theme.Small, r, selected ? Theme.Link : Theme.Muted,
                 TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
         }
 
         static string SlotLabel(int index)
@@ -199,7 +212,6 @@ namespace RobloxMultiHub
                 {
                     int index = page * Capacity + slot;
                     string current = draft[index];
-                    positions[slot].Text = (slot + 1) + "    " + Place[slot];
                     DarkCombo box = picks[slot];
                     box.BeginUpdate();
                     try
@@ -223,10 +235,15 @@ namespace RobloxMultiHub
                 }
                 help.Text = message.Length != 0 ? message :
                     (keys.Count == 0 ? "Add a saved account to MultiHub first." :
-                     "Choosing an assigned account swaps positions. Unassigned accounts can use empty slots when launched.");
+                     "Choose an assigned account to swap positions.\nUnassigned accounts can fill empty slots when launched.");
                 total.Text = lookup.Keys.Count(names.ContainsKey) + " of " + keys.Count + " accounts assigned";
             }
             finally { filling = false; }
+        }
+
+        internal void SelectDesktop(int index)
+        {
+            pages.SelectedIndex = Math.Max(0, Math.Min(index, pages.Items.Count - 1));
         }
 
         void Save()

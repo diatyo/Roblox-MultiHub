@@ -44,30 +44,146 @@ namespace RobloxMultiHub
         const int HK_PREV = 9002;
         const int HK_NEXT = 9003;
 
+        // Keep high-frequency actions and tabs visible as the selected section scrolls.
+        sealed class LayoutTab : Button
+        {
+            internal bool Active;
+            internal LayoutTab(string caption)
+            {
+                Text = Lang.T(caption);
+                Height = 36;
+                Width = Math.Max(100, TextRenderer.MeasureText(Text, Theme.Bold).Width + 32);
+                Cursor = Cursors.Hand;
+                FlatStyle = FlatStyle.Flat;
+                AccessibleRole = AccessibleRole.PageTab;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                    ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                bool hover = ClientRectangle.Contains(PointToClient(Cursor.Position));
+                e.Graphics.Clear(hover ? Theme.Panel2 : Theme.Panel);
+                TextRenderer.DrawText(e.Graphics, Text, Active ? Theme.Bold : Theme.Base, ClientRectangle,
+                    Active ? Theme.Link : hover ? Theme.Text : Theme.Muted,
+                    TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                using (Brush b = new SolidBrush(Active ? Theme.Accent : Theme.Border))
+                    e.Graphics.FillRectangle(b, 0, Height - (Active ? 3 : 1), Width, 3);
+                if (Focused && ShowFocusCues)
+                    ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -4, -5), Theme.Text, Theme.Panel);
+            }
+        }
+
+        readonly List<Control> singleOptions = new List<Control>();
+
+        Panel[] BuildLayoutTabs(Panel page)
+        {
+            int inset = PageBuilder.PadX;
+            var header = new BufferedPanel { Tag = "card", Dock = DockStyle.Top, Height = 94, Width = PageW };
+            var title = Ui.Lbl(Lang.T("Window layout"), "title");
+            title.Location = new Point(inset, 14);
+            header.Controls.Add(title);
+            var edit = Ui.Btn("Assign accounts", 150, delegate { EditDesktopGroups(); }, "primary");
+            var arrange = Ui.Btn("Arrange now", 128, delegate { ArrangeNow(); }, "");
+            edit.Glyph = "People";
+            arrange.Glyph = "Layout";
+            Ui.Tips.SetToolTip(edit, "Choose positions for saved accounts before opening Roblox.");
+            Ui.Tips.SetToolTip(arrange, "Apply the current layout to open windows.");
+            edit.Top = arrange.Top = 14;
+            header.Controls.Add(edit);
+            header.Controls.Add(arrange);
+
+            string[] captions = { "Overview", "Display", "Windows" };
+            var tabs = captions.Select(s => new LayoutTab(s)).ToArray();
+            var panes = captions.Select(s => new BufferedPanel {
+                Size = new Size(PageW, 500), Visible = false, AutoScroll = true, Tag = "card",
+                AccessibleName = Lang.T(s)
+            }).ToArray();
+            var line = new Panel { Tag = "line", Height = 1 };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                int index = i;
+                tabs[i].Click += delegate
+                {
+                    for (int j = 0; j < tabs.Length; j++)
+                    {
+                        tabs[j].Active = j == index;
+                        tabs[j].AccessibleDescription = j == index ? "Selected" : "";
+                        tabs[j].Invalidate();
+                        panes[j].Visible = j == index;
+                    }
+                    if (index == 0) previewPanel.Invalidate();
+                };
+                tabs[i].Active = i == 0;
+                tabs[i].AccessibleDescription = i == 0 ? "Selected" : "";
+                header.Controls.Add(tabs[i]);
+                panes[i].Dock = DockStyle.Fill;
+                page.Controls.Add(panes[i]);
+            }
+            header.Controls.Add(line);
+            Action place = delegate
+            {
+                int margin = title.Left;
+                int top = title.Top, width = header.ClientSize.Width;
+                if (width <= 0) return;
+                arrange.Left = width - margin - arrange.Width;
+                edit.Left = arrange.Left - Math.Max(6, margin / 2) - edit.Width;
+                // A longer translated title gets a second line rather than a clipped action.
+                edit.Top = arrange.Top = edit.Left < title.Right + 8 ? title.Bottom + 6 : top;
+                int x = margin, y = Math.Max(title.Bottom, edit.Bottom) + 9;
+                foreach (LayoutTab tab in tabs)
+                {
+                    tab.Location = new Point(x, y);
+                    x += tab.Width;
+                }
+                line.SetBounds(margin, tabs[0].Bottom - 1, Math.Max(1, width - margin * 2), 1);
+                header.Height = tabs[0].Bottom;
+            };
+            header.Resize += delegate { place(); };
+            title.SizeChanged += delegate { place(); };
+            page.Controls.Add(header);
+            place();
+            panes[0].Visible = true;
+            return panes;
+        }
+
         void BuildLayoutPage()
         {
             LayoutSettings L = Store.Settings.Layout;
             loadingLayout = true;
-            Panel page = NewPage("Layout");
-            PageBuilder p = new PageBuilder(page, PageW);
-            p.Title("Windows && Layout", "Arrange Roblox windows on a monitor or across Windows virtual desktops.");
-
-            // ---- preview ----
-            p.Section("Preview");
-            previewPanel = new BufferedPanel();
-            previewPanel.Tag = "preview";
-            previewPanel.Size = new Size(PageW - PageBuilder.PadX * 2, 200);
-            previewPanel.Paint += PaintPreview;
-            p.Add(previewPanel);
-            lblMinInfo = Ui.Lbl("", "muted");
-            lblMinInfo.AutoSize = false;
-            lblMinInfo.Size = new Size(380, 34);
-            remeasureButton = Ui.Btn("Re-measure", 100, delegate { Remeasure(); }, "");
-            Ui.Tips.SetToolTip(remeasureButton, "Reset the stored minimum size for the single-desktop layout.");
-            p.Row(lblMinInfo, remeasureButton);
-
+            singleOptions.Clear();
+            Panel[] sections = BuildLayoutTabs(NewPage("Layout"));
+            var p = new PageBuilder(sections[0], PageW);
             BuildDesktopControls(p, L);
 
+            previewPanel = new BufferedPanel();
+            previewPanel.Tag = "card";
+            previewPanel.Size = new Size(PageW - PageBuilder.PadX * 2, 206);
+            previewPanel.Paint += PaintPreview;
+            previewPanel.Resize += delegate { previewPanel.Invalidate(); };
+            previewPanel.MouseClick += DesktopPreviewClick;
+            previewPanel.AccessibleName = "Window layout preview";
+            p.Add(previewPanel);
+            PreviewNavigation(p);
+
+            lblMinInfo = Ui.Lbl("", "muted");
+            lblMinInfo.AutoSize = false;
+            lblMinInfo.Size = new Size(386, 40);
+            lblMinInfo.TextAlign = ContentAlignment.MiddleLeft;
+            remeasureButton = Ui.Btn("Re-measure", 108, delegate { Remeasure(); }, "");
+            Ui.Tips.SetToolTip(remeasureButton, "Reset the stored minimum size for the single-desktop layout.");
+            p.Row(lblMinInfo, remeasureButton);
+            p.Row(lblDesktopStatus);
+            var overview = sections[0];
+            overview.ClientSizeChanged += delegate { ResizeOverview(overview); };
+            overview.VisibleChanged += delegate { ResizeOverview(overview); };
+            ResizeOverview(overview);
+
+            p = new PageBuilder(sections[1], PageW);
+            p.Y = 2;
             // ---- screen ----
             p.Section("Screen");
             monitors = WindowLayout.GetMonitors();
@@ -83,6 +199,37 @@ namespace RobloxMultiHub
                 "On = use the usable part of the screen. Off = use the entire screen, even behind the taskbar.",
                 chkWork);
 
+            // ---- fine tuning ----
+            p.Section("Spacing and appearance");
+            numScale = Ui.Num(20, 100, L.Scale, 70);
+            numGap = Ui.Num(0, 200, L.Gap, 64);
+            numMargin = Ui.Num(0, 400, L.Margin, 64);
+            p.RowTip("Scale is a percentage of each cell. Gap and margin use pixels.",
+                Ui.Fld("Scale (%)", 72), numScale, Ui.Fld("Gap (px)", 69), numGap, Ui.Fld("Margin (px)", 87), numMargin);
+            chkBorderless = Ui.Chk("Remove window borders / title bar", L.Borderless, null);
+            p.Opt("Optional: no border or title bar.",
+                "Remove title bars to make more room for the game. MultiHub may also remove them if a window cannot fit. Use Restore borders on the Windows tab to bring them back.",
+                chkBorderless);
+            chkTop = Ui.Chk("Keep windows always on top", L.AlwaysOnTop, null);
+            p.Opt("Roblox windows stay above other programs.", "Handy when you work next to the windows. Turn it off to let other programs cover them.", chkTop);
+            chkTitles = Ui.Chk("Rename windows to the account name", L.LabelTitles, null);
+            p.Opt("Rename windows to the account name.",
+                "Changes the title of windows started by this app to 'Roblox - AccountName', so you can tell them apart in the taskbar. OFF by default.",
+                chkTitles);
+
+            // ---- automation ----
+            p.Section("Automation");
+            numAutoDelay = Ui.Num(300, 20000, L.AutoCaptureDelayMs, 80);
+            p.Opt("Wait before arranging new windows.",
+                "How long to wait after a new window appears before the layout is applied.",
+                Ui.Fld("Wait (milliseconds)", 190), numAutoDelay);
+            chkHotkeys = Ui.Chk("Enable global hotkeys", L.Hotkeys, null);
+            p.Opt("Ctrl+Alt+F9 arrange, F10 / F11 focus.",
+                "Work from anywhere, even while a game has focus. Ctrl+Alt+F9 = arrange windows now, Ctrl+Alt+F10 = focus the previous Roblox window, Ctrl+Alt+F11 = focus the next one.",
+                chkHotkeys);
+
+            // The single-screen controls retain their saved values while the grid is active.
+            int singleStart = p.Host.Controls.Count;
             // ---- mode ----
             p.Section("Single desktop layout");
             rbAuto = Ui.Rad("Automatic grid  (default)", L.Mode != "Grid" && L.Mode != "FixedSize", null);
@@ -104,61 +251,56 @@ namespace RobloxMultiHub
             numFixH = Ui.Num(150, 8000, L.FixedH, 80);
             p.Row(Ui.Fld("Width", 50), numFixW, Ui.Fld("Height", 70), numFixH, Ui.Lbl("pixels", "muted"));
 
-            // ---- fine tuning ----
-            p.Section("Fine tuning");
-            numScale = Ui.Num(20, 100, L.Scale, 70);
-            p.Opt("Shrinks all windows together.",
-                "A quick way to make all windows smaller or bigger together: lower numbers shrink every window and keep it centred in its cell. It never goes below Roblox's minimum window size.",
-                Ui.Fld("Window scale (%)", 190), numScale);
-            numGap = Ui.Num(0, 200, L.Gap, 70);
-            p.Opt("Space between the windows.", "Empty space between neighbouring windows, in pixels.", Ui.Fld("Gap (pixels)", 190), numGap);
-            numMargin = Ui.Num(0, 400, L.Margin, 70);
-            p.Opt("Space around the whole layout.", "Empty space between the layout and the edge of the screen, in pixels.", Ui.Fld("Screen margin (pixels)", 190), numMargin);
             chkStretch = Ui.Chk("Stretch the last row to fill empty space", L.StretchLast, null);
             p.Opt("No hole in the last row.",
                 "Example: with 3 windows, 2 are on top and the third is as wide as the screen instead of leaving a hole.",
                 chkStretch);
-            chkBorderless = Ui.Chk("Remove window borders / title bar", L.Borderless, null);
-            p.Opt("Optional: no border or title bar.",
-                "Windows are made small with the same trick as a standalone resize tool: they are resized without letting Roblox answer with its minimum size, so a border is NOT needed.\n\nIf a window still refuses to shrink, the app removes its border automatically (a borderless window is never asked for a minimum size). 'Restore borders' at the bottom of this page brings the title bars back.",
-                chkBorderless);
-            chkTop = Ui.Chk("Keep windows always on top", L.AlwaysOnTop, null);
-            p.Opt("Roblox windows stay above other programs.", "Handy when you work next to the windows. Turn it off to let other programs cover them.", chkTop);
-            chkTitles = Ui.Chk("Rename windows to the account name", L.LabelTitles, null);
-            p.Opt("Rename windows to the account name.",
-                "Changes the title of windows started by this app to 'Roblox - AccountName', so you can tell them apart in the taskbar. OFF by default.",
-                chkTitles);
-
-            // ---- automation ----
-            p.Section("Automation");
             chkAuto = Ui.Chk("Auto-capture new Roblox windows", L.AutoCapture, null);
             p.Opt("Re-arranges when windows open or close.",
                 "When ON, the layout is applied automatically a moment after a Roblox window opens or closes. It never moves windows continuously, so you can still drag one by hand in between.",
                 chkAuto);
-            numAutoDelay = Ui.Num(300, 20000, L.AutoCaptureDelayMs, 80);
-            p.Opt("Wait before arranging new windows.",
-                "How long to wait after a new window appears before the layout is applied.",
-                Ui.Fld("Wait (milliseconds)", 190), numAutoDelay);
-            chkHotkeys = Ui.Chk("Enable global hotkeys", L.Hotkeys, null);
-            p.Opt("Ctrl+Alt+F9 arrange, F10 / F11 focus.",
-                "Work from anywhere, even while a game has focus. Ctrl+Alt+F9 = arrange windows now, Ctrl+Alt+F10 = focus the previous Roblox window, Ctrl+Alt+F11 = focus the next one.",
-                chkHotkeys);
+            singleOptions.AddRange(p.Host.Controls.Cast<Control>().Skip(singleStart));
 
+            p = new PageBuilder(sections[2], PageW);
+            p.Y = 2;
             // ---- window list ----
             p.Section("Your Roblox windows");
             lblWinInfo = Ui.Lbl("", "muted");
+            lblWinInfo.AutoSize = false;
+            lblWinInfo.Size = new Size(324, 28);
+            lblWinInfo.TextAlign = ContentAlignment.MiddleLeft;
+            lblWinInfo.AutoEllipsis = true;
             p.Row(lblWinInfo);
             lvWins = new BufferedListView();
-            lvWins.Size = new Size(PageW - PageBuilder.PadX * 2, 170);
+            lvWins.Size = new Size(PageW - PageBuilder.PadX * 2, 200);
             lvWins.Columns.Add("#", 30);
             lvWins.Columns.Add("Account / title", 170);
             lvWins.Columns.Add("PID", 60);
             lvWins.Columns.Add("Position and size", 150);
-            lvWins.Columns.Add("In grid", 66);
+            lvWins.Columns.Add("Slot", 82);
             lvWins.MultiSelect = true;
+            var spacing = new ImageList { ImageSize = new Size(1, 32) };
+            lvWins.SmallImageList = spacing;
+            lvWins.Disposed += delegate { spacing.Dispose(); };
             ListStyle.Attach(lvWins);
             lvWins.DoubleClick += delegate { ToggleInclude(); };
             p.Add(lvWins);
+            var windows = sections[2];
+            EventHandler fitList = delegate
+            {
+                int width = windows.ClientSize.Width - 2 * (lvWins.Left - windows.AutoScrollPosition.X);
+                if (width <= 180) return;
+                lvWins.Width = width;
+                // ListStyle stretches the final column. Keep room for its full label
+                // when the pane shrinks, without subtracting its previous width.
+                int available = lvWins.ClientSize.Width - lvWins.Columns[0].Width - lvWins.Columns[2].Width - lvWins.Columns[3].Width;
+                int nameWidth = Math.Max(90, available - Math.Max(82, lvWins.Columns[0].Width * 3));
+                lvWins.Columns[1].Width = nameWidth;
+                lvWins.Columns[4].Width = Math.Max(82, available - nameWidth);
+            };
+            windows.ClientSizeChanged += fitList;
+            windows.VisibleChanged += fitList;
+            fitList(null, EventArgs.Empty);
             cbSortMode = new DarkCombo();
             cbSortMode.Width = 150;
             cbSortMode.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -176,15 +318,14 @@ namespace RobloxMultiHub
             p.Opt("Moves every window into the layout.",
                 "'Arrange now' applies the layout. 'Refresh list' reads the running windows again. 'Restore borders' brings back title bars removed by the borderless option.\n\n"
                 + "Sort Mode controls how empty slots are filled. Assigned accounts keep their positions. 'Manual' keeps the list order, 'Account name' sorts by name and 'PID' by process id.",
-                Ui.Btn("Arrange now", 130, delegate { ArrangeNow(); }, "primary"),
                 Ui.Btn("Refresh list", 110, delegate { RefreshWindowList(); }, ""),
                 Ui.Btn("Restore borders", 130, delegate { WindowLayout.RestoreBorders(); AddLog("Window borders restored."); }, ""),
                 cbSortMode);
             p.RowTip("The list order fills unassigned cells. Use Assign accounts to move a reserved account. 'Include / exclude' (or a double-click) takes a window out of the grid. 'Pin' places one window at an exact position and size and remembers it for that account. A line without a title is a Roblox process that has not opened its window yet, or a background process.",
                 Ui.Btn("Move up", 78, delegate { MoveRow(-1); }, ""),
                 Ui.Btn("Move down", 90, delegate { MoveRow(1); }, ""),
-                Ui.Btn("Include / exclude", 130, delegate { ToggleInclude(); }, ""),
-                Ui.Btn("Pin size/pos...", 120, delegate { PinSelected(); }, ""),
+                Ui.Btn("Include / exclude", 118, delegate { ToggleInclude(); }, ""),
+                Ui.Btn("Pin size/pos...", 104, delegate { PinSelected(); }, ""),
                 Ui.Btn("Unpin", 64, delegate { UnpinSelected(); }, ""));
             p.RowTip("Focus brings a window to the front, Minimize minimizes it, 'Close selected' closes the selected Roblox processes and 'Close ALL Roblox' closes every Roblox process.",
                 Ui.Btn("Focus", 70, delegate { FocusSelected(); }, ""),
@@ -290,6 +431,10 @@ namespace RobloxMultiHub
         {
             bool multi = chkDesktopGrid.Checked;
             remeasureButton.Visible = !multi;
+            foreach (Control c in singleOptions) c.Visible = !multi;
+            previewPanel.Cursor = multi ? Cursors.Hand : Cursors.Default;
+            Ui.Tips.SetToolTip(previewPanel, multi ? "Click a desktop to edit its four positions." : "");
+            UpdatePreviewNavigation();
             rbAuto.Enabled = rbGrid.Enabled = rbFixed.Enabled = !multi;
             numRows.Enabled = numCols.Enabled = !multi && rbGrid.Checked;
             numFixW.Enabled = numFixH.Enabled = !multi && rbFixed.Checked;
@@ -301,9 +446,9 @@ namespace RobloxMultiHub
             chkAuto.Checked = multi || Store.Settings.Layout.AutoCapture;
             loadingLayout = wasLoading;
             numAutoDelay.Enabled = chkAuto.Checked;
-            if (!multi) DesktopStatus("Off. The regular layout settings below are active.", false);
-            else if (lblDesktopStatus.Text.Length == 0 || lblDesktopStatus.Text.StartsWith("Off."))
-                DesktopStatus("Automatic layout is on. Missing desktops will be created as needed.", false);
+            if (!multi) DesktopStatus("", false);
+            else if (lblDesktopStatus.Text.Length == 0)
+                DesktopStatus("MultiHub creates more desktops as needed and keeps each account’s position when it closes.", false);
         }
 
         MonitorDesc CurrentMonitor()
@@ -333,8 +478,8 @@ namespace RobloxMultiHub
             int oy = host.Top + (host.Height - sh) / 2;
             using (System.Drawing.Drawing2D.GraphicsPath screen = Shapes.Round(new Rectangle(ox, oy, sw, sh), 8))
             {
-                using (SolidBrush b = new SolidBrush(Theme.Panel2)) g.FillPath(b, screen);
-                using (Pen pen = new Pen(Theme.Border, 2f)) g.DrawPath(pen, screen);
+                using (SolidBrush b = new SolidBrush(Theme.Bg)) g.FillPath(b, screen);
+                using (Pen pen = new Pen(Theme.Border)) g.DrawPath(pen, screen);
             }
 
             List<WinRow> tile = winRows.Where(r => r.Info.HasWindow && r.Include && !r.Pin.HasValue).ToList();
@@ -346,15 +491,16 @@ namespace RobloxMultiHub
             {
                 Rectangle r = rects[i];
                 Rectangle q = new Rectangle(ox + (int)((r.X - full.X) * sc), oy + (int)((r.Y - full.Y) * sc), Math.Max(6, (int)(r.Width * sc)), Math.Max(6, (int)(r.Height * sc)));
+                if (q.Width >= 20 && q.Height >= 20) q.Inflate(-3, -3);
+                Color accent = overlap ? Theme.Warn : sample ? Theme.Link : Theme.Good;
                 using (System.Drawing.Drawing2D.GraphicsPath rp = Shapes.Round(q, 5))
                 {
-                    using (SolidBrush b = new SolidBrush(Color.FromArgb(sample ? 70 : (overlap ? 150 : 120), overlap ? Theme.Warn : Theme.Accent))) g.FillPath(b, rp);
-                    using (Pen pen = new Pen(overlap ? Theme.Warn : Theme.Accent, 1.5f)) g.DrawPath(pen, rp);
+                    using (SolidBrush b = new SolidBrush(Tint.Mix(Theme.Panel, accent, .10f))) g.FillPath(b, rp);
+                    using (Pen pen = new Pen(Tint.Mix(Theme.Border, accent, .38f))) g.DrawPath(pen, rp);
                 }
-                string label = (i + 1).ToString();
-                if (!sample && !string.IsNullOrEmpty(tile[i].Info.Account)) label += "  " + tile[i].Info.Account;
-                TextRenderer.DrawText(g, label, Theme.Bold, new Rectangle(q.Left, q.Top, Math.Min(q.Width, 160), Math.Min(q.Height, 24)), Theme.Text,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                string label = !sample && !String.IsNullOrEmpty(tile[i].Info.Account) ? tile[i].Info.Account : "Window " + (i + 1);
+                TextRenderer.DrawText(g, label, Theme.Bold, q, Theme.Text, TextFormatFlags.HorizontalCenter |
+                    TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
             string cap;
             Color capColor = Theme.Muted;
@@ -364,8 +510,9 @@ namespace RobloxMultiHub
                 cap = tile.Count + " windows overlap: Roblox cannot be smaller than " + L.MinW + " x " + L.MinH + " px";
                 capColor = Theme.Warn;
             }
-            else cap = tile.Count + " window(s) in the grid  -  " + mon.Label;
-            TextRenderer.DrawText(g, cap, Theme.Small, new Point(14, previewPanel.Height - 20), capColor);
+            else cap = GridCount(tile.Count, "window") + " in the grid    ·    " + mon.Label;
+            TextRenderer.DrawText(g, cap, Theme.Small, new Rectangle(6, previewPanel.Height - 22, previewPanel.Width - 12, 20), capColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         void UpdateMinInfo()
@@ -374,12 +521,12 @@ namespace RobloxMultiHub
             LayoutSettings L = Store.Settings.Layout;
             if (L.UseDesktopGrid)
             {
-                lblMinInfo.Text = "Win + Tab opens Task View. Switch with Win + Ctrl + Left or Right.";
+                lblMinInfo.Text = "Select a desktop to edit its assignments. Win + Tab opens Task View.";
                 return;
             }
             if (L.MinW <= 0 || L.MinH <= 0)
             {
-                lblMinInfo.Text = "Windows can be resized freely: Roblox's minimum size is bypassed (measured when you arrange).";
+                lblMinInfo.Text = "Arrange now measures the minimum window size for this display.";
                 return;
             }
             if (monitors.Count == 0) return;
@@ -443,7 +590,7 @@ namespace RobloxMultiHub
             }
             winRows = keep;
             ApplySortMode();
-            if (Store.Settings.Layout.UseDesktopGrid) PlanDesktops();
+            UpdatePreviewNavigation();
 
             StringBuilder sig = new StringBuilder();
             sig.Append(Store.Settings.Layout.UseDesktopGrid);
@@ -488,7 +635,7 @@ namespace RobloxMultiHub
             }
             lvWins.EndUpdate();
             int withWin = winRows.Count(x => x.Info.HasWindow);
-            lblWinInfo.Text = winRows.Count == 0 ? "No Roblox is running right now." : withWin + " window(s) found, " + (winRows.Count - withWin) + " process(es) without a window.";
+            lblWinInfo.Text = winRows.Count == 0 ? "No Roblox windows are open." : GridCount(withWin, "window") + " open" + (withWin == winRows.Count ? "" : "   /   " + (winRows.Count - withWin) + " in background");
             previewPanel.Invalidate();
         }
 
