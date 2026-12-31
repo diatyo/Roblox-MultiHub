@@ -112,6 +112,11 @@ namespace RobloxMultiHub
         private static readonly Guid AllApp = new Guid("BB64D5B7-4DE3-4AB2-A87C-DB7601AEA7DC");
         private static readonly Guid AllWindow = new Guid("C2DDEA68-66F2-4CF9-8264-1BFD00FBBBAC");
 
+        internal static bool OnAllDesktops(Guid id)
+        {
+            return id == AllApp || id == AllWindow;
+        }
+
         internal static int Distribute(IDesktopService desktops, IList<WinInfo> windows,
                                        Action<WinInfo> checkWindow)
         {
@@ -132,7 +137,7 @@ namespace RobloxMultiHub
                 if (w.Hwnd == IntPtr.Zero || !unique.Add(w.Hwnd))
                     throw new InvalidOperationException("The window list changed. Refresh and try again.");
                 Guid id = desktops.DesktopOf(w.Hwnd);
-                if (id == AllApp || id == AllWindow)
+                if (OnAllDesktops(id))
                     throw new InvalidOperationException("Turn off 'Show on all desktops' for Roblox in Win+Tab.");
                 if (!ids.Contains(id))
                     throw new InvalidOperationException("Windows has not assigned a desktop to a client yet.");

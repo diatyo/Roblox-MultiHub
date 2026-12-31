@@ -28,7 +28,7 @@ namespace RobloxMultiHub
             // ONE window enumeration for the whole tick (MinimizeIfNeeded used to enumerate PER PID:
             // nine clients meant nine full desktop walks every two seconds)
             List<WinInfo> wins = null;
-            if (Store.Settings.MaxAltsMinimize)
+            if (Store.Settings.MaxAltsMinimize && !AntiAfk.Busy)
             {
                 try { using (new DpiScope()) wins = WindowLayout.FindRobloxWindows(); }
                 catch (Exception) { wins = null; }

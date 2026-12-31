@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace RobloxMultiHub
@@ -11,7 +13,7 @@ namespace RobloxMultiHub
     public static class AntiAfk
     {
         public const int DefaultMin = 12;
-        static bool busy;
+        internal static bool Busy { get; private set; }
 
         public static readonly string[] ActionNames = new string[]
         {
@@ -23,42 +25,139 @@ namespace RobloxMultiHub
 
         public static async Task<int> Pulse(Action<string> log)
         {
-            if (busy) return 0;
-            busy = true;
+            if (Busy) return 0;
+            Busy = true;
             int n = 0;
             IntPtr fg = Native.GetForegroundWindow();
+            Guid home = Guid.Empty;
+            WindowsDesktops desktops = null;
+            var minimizeLater = new List<WinInfo>();
             try
             {
-                foreach (WinInfo w in WindowLayout.FindRobloxWindows())
+                var targets = WindowLayout.FindRobloxWindows()
+                    .Where(w => w.HasWindow && w.Hwnd != fg && Launcher.FindInstance(w.Pid) != null).ToList();
+                if (targets.Count == 0) return 0;
+
+                // Process order can alternate between desktops. Snapshot the actual
+                // Windows groups first, using the saved slots only for ordering.
+                List<Guid> order = new List<Guid> { Guid.Empty };
+                if (Store.Settings.Layout.UseDesktopGrid)
                 {
-                    if (!w.HasWindow || w.Hwnd == fg) continue;              // the window you are using needs nothing
-                    Instance inst = Launcher.FindInstance(w.Pid);
-                    if (inst == null) continue;                               // only windows this app started
-                    if (await FocusPoke(w.Hwnd, w.Minimized)) n++;
-                    else log("Anti-AFK: could not reach " + AppState.Name(inst.Account) + " (Windows refused to bring it to the front).");
-                    await Task.Delay(50);
+                    var slots = Store.Settings.DesktopSlots;
+                    targets = targets.OrderBy(w =>
+                    {
+                        int slot = string.IsNullOrEmpty(w.AccountId) ? -1 : slots.IndexOf(w.AccountId);
+                        return slot < 0 ? int.MaxValue : slot;
+                    }).ToList();
+                    desktops = OpenDesktops(log, out order);
+                    home = order[0];
+                }
+                var groups = targets.ToLookup(w => DesktopFor(desktops, w, home));
+                foreach (Guid id in order)
+                {
+                    if (!groups[id].Any(w => StillOpen(w) && DesktopFor(desktops, w, home) == id)) continue;
+                    if (desktops != null && desktops.CurrentId() != id)
+                    {
+                        desktops.SwitchTo(id);
+                        for (int wait = 0; wait < 10 && desktops.CurrentId() != id; wait++)
+                            await Task.Delay(30);
+                    }
+                    foreach (WinInfo w in groups[id])
+                    {
+                        // A moved window must not take us back to a previous desktop.
+                        if (desktops != null && desktops.CurrentId() != id) break;
+                        Instance inst = Launcher.FindInstance(w.Pid);
+                        if (inst == null || !StillOpen(w) || DesktopFor(desktops, w, home) != id) continue;
+                        if (Native.IsIconic(w.Hwnd))
+                        {
+                            minimizeLater.Add(w);
+                            Native.ShowWindow(w.Hwnd, Native.SW_RESTORE);
+                        }
+                        if (await FocusPoke(w.Hwnd)) n++;
+                        else log("Anti-AFK: could not keep focus on " + AppState.Name(inst.Account) + ".");
+                        await Task.Delay(50);
+                    }
                 }
             }
             catch (Exception ex) { Log.Error("AntiAfk", ex); }
-            if (fg != IntPtr.Zero && Native.IsWindow(fg)) Native.ForceForeground(fg);   // give you your window back
-            busy = false;
+            finally
+            {
+                try { RestoreFocus(desktops, home, fg, minimizeLater); }
+                finally
+                {
+                    Busy = false;
+                    if (desktops != null) desktops.Dispose();
+                }
+            }
             return n;
         }
 
-        // Front for ~0.3 s, one small input, then on to the next window. Minimized windows are minimized again.
-        static async Task<bool> FocusPoke(IntPtr h, bool minimized)
+        static WindowsDesktops OpenDesktops(Action<string> log, out List<Guid> order)
+        {
+            WindowsDesktops desktops = null;
+            try
+            {
+                desktops = new WindowsDesktops();
+                Guid current = desktops.CurrentId();
+                order = desktops.GetIds();
+                if (current == Guid.Empty || !order.Remove(current))
+                    throw new InvalidOperationException("The active desktop changed.");
+                order.Insert(0, current);
+                return desktops;
+            }
+            catch (Exception ex)
+            {
+                if (desktops != null) desktops.Dispose();
+                log("Anti-AFK: using saved slot order. " + ex.Message);
+                order = new List<Guid> { Guid.Empty };
+                return null;
+            }
+        }
+
+        static void RestoreFocus(WindowsDesktops desktops, Guid home, IntPtr fg, List<WinInfo> minimizeLater)
+        {
+            try
+            {
+                if (desktops != null && desktops.CurrentId() != home) desktops.SwitchTo(home);
+            }
+            catch (Exception ex) { Log.Error("AntiAfk return to desktop", ex); }
+            if (fg != IntPtr.Zero && Native.IsWindow(fg) && Native.GetForegroundWindow() != fg)
+                Native.ForceForeground(fg);
+            // Minimizing a focused window immediately lets Windows pick another
+            // foreground window, possibly on a different desktop.
+            foreach (WinInfo w in minimizeLater)
+                if (StillOpen(w)) Native.ShowWindow(w.Hwnd, Native.SW_SHOWMINNOACTIVE);
+        }
+
+        static bool StillOpen(WinInfo window)
+        {
+            uint pid;
+            return Native.GetWindowThreadProcessId(window.Hwnd, out pid) != 0 && pid == (uint)window.Pid;
+        }
+
+        static Guid DesktopFor(WindowsDesktops desktops, WinInfo w, Guid home)
+        {
+            if (desktops == null) return Guid.Empty;
+            try
+            {
+                Guid id = desktops.DesktopOf(w.Hwnd);
+                return DesktopGrid.OnAllDesktops(id) ? home : id;
+            }
+            catch (System.Runtime.InteropServices.COMException) { return Guid.Empty; } // closed or not registered yet
+        }
+
+        static async Task<bool> FocusPoke(IntPtr h)
         {
             if (!Native.IsWindow(h)) return false;
-            if (minimized) Native.ShowWindow(h, Native.SW_RESTORE);
             if (!Native.ForceForeground(h))
             {
                 await Task.Delay(100);
-                if (!Native.ForceForeground(h)) { if (minimized) Native.ShowWindow(h, Native.SW_MINIMIZE); return false; }
+                if (!Native.ForceForeground(h)) return false;
             }
             await Task.Delay(120);                          // let Roblox notice it has the focus
+            if (Native.GetForegroundWindow() != h) return false;
             await DoAction(h);
             await Task.Delay(80);
-            if (minimized) Native.ShowWindow(h, Native.SW_MINIMIZE);
             return true;
         }
 

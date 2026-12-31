@@ -136,7 +136,7 @@ namespace RobloxMultiHub
             chkAntiAfk = Ui.Chk("Anti-AFK", S.AntiAfk, null);
             numAntiAfk = Ui.Num(1, 120, S.AntiAfkMin, 70);
             p.Opt("How often the anti-AFK input runs.",
-                "Roblox disconnects an account after about 20 minutes without input. With this ON, every X minutes each Roblox window that this app started is brought to the front for about a third of a second, gets one small input (exactly like your own mouse / keyboard) and then the window you were using is put back. You see a short flash. The window you are using yourself is skipped, and nothing in Roblox is changed.\n\n12 minutes is the recommended value (comfortably under Roblox's ~20 minute limit).\n\nRisk: like multi-instance, this automates input, which Roblox may not like. Use it with your own accounts.",
+                "MultiHub briefly focuses each client it started, skipping the window you are using. With the virtual desktop grid enabled, it finishes the current desktop first, visits the remaining desktops in order and returns to your original window once at the end. Desktop changes are visible.\n\nAutomating input can put your Roblox accounts at risk.",
                 chkAntiAfk, Ui.Fld("Every (minutes)", 110), numAntiAfk);
             cbAntiAfkAction = Ui.Cmb(330, AntiAfk.ActionNames);
             cbAntiAfkAction.SelectedIndex = Math.Max(0, Array.IndexOf(AntiAfk.ActionIds, S.AntiAfkAction));

@@ -125,7 +125,7 @@ namespace RobloxMultiHub
         // Schedule work on startup and on changes, never on every timer tick.
         void DesktopAutoTick()
         {
-            if (arrangingDesktops || desktopEditorOpen) return;
+            if (arrangingDesktops || desktopEditorOpen || AntiAfk.Busy) return;
             HashSet<string> current = DesktopHandles(WindowLayout.FindRobloxWindows());
             DateTime now = DateTime.UtcNow;
             if (desktopWindows == null || !current.SetEquals(desktopWindows))

@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace RobloxMultiHub
 {
-    // One shell connection per arrangement. Use and dispose on the same thread.
+    // One shell connection per layout or focus pass. Use and dispose on the UI thread.
     internal sealed class WindowsDesktops : IDesktopService, IDisposable
     {
         private IShellServices shell;
@@ -89,6 +89,29 @@ namespace RobloxMultiHub
             CheckOpen();
             if (hwnd == IntPtr.Zero) throw new ArgumentException("Missing window handle.", "hwnd");
             return lookup.GetWindowDesktopId(hwnd);
+        }
+
+        public Guid CurrentId()
+        {
+            CheckOpen();
+            IDesktop desktop = manager.GetCurrentDesktop();
+            if (desktop == null) throw new InvalidOperationException("No active desktop.");
+            try { return desktop.GetId(); }
+            finally { Release(desktop); }
+        }
+
+        public void SwitchTo(Guid id)
+        {
+            CheckOpen();
+            if (id == Guid.Empty) throw new ArgumentException("Missing desktop ID.", "id");
+            IDesktop desktop = manager.FindDesktop(ref id);
+            try
+            {
+                if (desktop == null || desktop.GetId() != id)
+                    throw new InvalidOperationException("The target desktop is no longer available.");
+                manager.SwitchDesktop(desktop);
+            }
+            finally { Release(desktop); }
         }
 
         public void Move(IntPtr hwnd, Guid id)
@@ -173,10 +196,10 @@ namespace RobloxMultiHub
             int GetCount();
             void MoveViewToDesktop(IntPtr view, IDesktop desktop);
             void Reserved3();
-            void Reserved4();
+            IDesktop GetCurrentDesktop();
             void GetDesktops(out IObjectArray desktops);
             void Reserved6();
-            void Reserved7();
+            void SwitchDesktop(IDesktop desktop);
             void Reserved8(); // Extra foreground-view slot in the 24H2+ ABI.
             IDesktop CreateDesktop();
             void Reserved10();

@@ -1,22 +1,50 @@
-<div align="center">
+# Roblox MultiHub · Desktop Grid 2×2
 
-# Roblox MultiHub
+This is [diatyo’s fork](https://github.com/diatyo/Roblox-MultiHub) of [Roblox MultiHub 1.4.8](https://github.com/Roblox-MultiHub/Roblox-MultiHub/tree/5a1957772967ce647ad8bdf8206db64473f5b61f). Assign up to four accounts to each Windows virtual desktop, keep their positions across restarts and launch a saved group from one menu.
 
-**Run, manage and launch many Roblox accounts at once — multi-instance, window layouts, performance tweaks and more.**
+[Download this fork’s source ZIP](https://github.com/diatyo/Roblox-MultiHub/archive/refs/heads/main.zip) · [Build on Windows](#build-on-windows) · [Run tests](#run-tests)
 
-[![Download](https://img.shields.io/badge/Download-latest-5865F2?style=for-the-badge)](https://github.com/Roblox-MultiHub/Roblox-MultiHub/raw/main/download/RobloxMultiHub.zip)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/TCrVyjYhHr)
-[![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge)](LICENSE)
+> **Account risk**
+> Roblox restricts running multiple game clients on one device and automating gameplay. Review [Roblox’s third-party program rules](https://en.help.roblox.com/hc/en-us/articles/56300668614548-Third-Party-Programs-and-Your-Roblox-Account) before use. Never share session cookies or account files.
 
-</div>
+## Virtual desktop groups
 
----
+1. **Layout → Assign accounts** lets you reserve the four slots before launching. Select a desktop, fill its slots and save. Picking an account assigned elsewhere swaps the positions. Closing a client leaves its slot reserved.
+2. **Layout → Auto-arrange 4 windows per desktop** is off by default. Turn it on to place windows in a 2×2 grid on your selected monitor. MultiHub follows the order in **Win + Tab** and creates missing desktops as needed. It never deletes a desktop.
+3. **Launch → Launch by desktop** queues the chosen group in slot order and skips accounts already running in MultiHub. Your manual account selection stays intact.
 
-Roblox MultiHub is a free, all-in-one Roblox account manager and multi-instance launcher for Windows. Add all your accounts once, launch as many as you want at the same time, and arrange their windows neatly over your screen — plus FPS/graphics tweaks, a RAM cleaner, presets, anti-AFK and a built-in macro recorder.
+For example, if the second window on Desktop 1 closes, the top-right slot stays empty. Accounts on Desktop 2 keep their positions. Relaunching that account fills the gap, even if the launch order changes.
 
-Useful for grinding, trading, holding items on alt accounts, or just keeping all your accounts in one place and launching them with one click.
+**Reset groups** clears reservations and regroups open clients. With auto-arrange on, the grid takes priority over exact positions and minimized states from presets.
 
-> It is **100% free** — every feature, no paywalls, no ads. The full source is included, so you can read and check exactly what it does.
+### Focus order
+
+With the grid and Anti-AFK enabled, MultiHub checks which desktop actually contains each window. It skips the foreground window, finishes the current desktop first, then visits the other groups in Task View order. It returns to the original window once at the end. Desktop changes remain visible. If Windows cannot provide the desktop list, MultiHub falls back to saved slot order.
+
+### Windows compatibility
+
+Automatic placement and switching use an internal Explorer interface that can change with Windows updates. The supported Windows 11 build numbers are 26100 with revision 2605 or later, 26200 and 26300. You can still assign and launch groups with auto-arrange off.
+
+## Build on Windows
+
+1. Extract the [source ZIP](https://github.com/diatyo/Roblox-MultiHub/archive/refs/heads/main.zip) and open the folder containing `Build.bat`.
+2. Run `Build.bat` to compile with the Windows .NET Framework C# compiler.
+3. Run the resulting `RobloxMultiHub.exe` in the same folder. The title bar includes **Desktop Grid 2x2**.
+
+This fork shares the original app’s local profile. Closing MultiHub also closes running Roblox clients. Finish your session before switching versions.
+
+The inherited `download/RobloxMultiHub.zip` and the in-app update checker point to the original project. Build from the source above to get the desktop changes. Locally compiled builds are unsigned.
+
+## Run tests
+
+Run these commands from the repository root in PowerShell. Neither test launches Roblox or needs an account.
+
+```powershell
+.\tests\RunGridTests.bat
+.\tests\RunFocusTests.bat
+```
+
+The grid tests cover reserved positions, account changes, launch queues and window placement. The focus tests use simulated windows and virtual desktops to check visit order, minimized windows, interrupted passes and focus restoration.
 
 ## ✨ Features
 
@@ -32,7 +60,6 @@ Useful for grinding, trading, holding items on alt accounts, or just keeping all
 **🚀 Launching**
 - Join a game, a specific server (Job ID), a private server, or follow a player
 - Search a game by name, pick a server by players / ping / FPS, or random
-- Launches like Roblox Account Manager — no "human verification" on join
 - Delay between accounts, max-windows limit, auto-close previous window
 - Server browser: get many accounts into the **same** server
 - Auto-relaunch watcher, Launch all / Stop all
@@ -55,81 +82,16 @@ Useful for grinding, trading, holding items on alt accounts, or just keeping all
 - One click restores everything, or run it automatically at startup
 
 **🛠️ Extras**
-- Anti-AFK (stops idle kicks, without interrupting auto-hatch / auto-farm)
+- Anti-AFK with desktop-based focus order
 - Macro recorder (record & replay mouse + keyboard, like TinyTask)
 - Dark / light theme, start with Windows
 
-**🔒 Open & safe**
-- Open source — the full source code is included
-- Your accounts are encrypted (Windows or your own password) and stored only on **your** PC
-- Your data is never uploaded anywhere — the app only talks to Roblox itself
-- Automatic backups
+## Privacy
 
-### Virtual desktop groups
+MultiHub stores encrypted account files and backups in the local Windows profile. The app contacts Roblox for account and launch operations and GitHub for update checks. Optional Discord integrations can send status information or screenshots to the configured destination. Keep settings, logs and backups out of public issues and commits.
 
-Choose **Layout → Assign accounts** to reserve a spot for each account before launching. Select a desktop, fill its four positions, then save. Picking an account that already has a spot swaps the two positions. Empty slots can take new accounts automatically. Closing a client leaves its spot reserved for the next launch.
+## Credits and license
 
-In **Launch → Launch by desktop**, choose a group to start its accounts in slot order. MultiHub skips accounts it already has running. The selection and filters on the left still apply to the manual launch buttons.
+The original [Roblox MultiHub project](https://github.com/Roblox-MultiHub/Roblox-MultiHub) provides the account manager, launcher and other base features. This fork adds desktop groups, per-group launching and desktop-aware focus handling. It is independent of Roblox Corporation.
 
-**Auto-arrange 4 windows per desktop** is off by default. Turn it on to arrange windows in a 2×2 grid on the selected monitor. MultiHub uses the desktop order in Win+Tab and creates missing desktops on demand. It never removes desktops. This mode takes priority over exact window positions and minimized states from presets. **Reset groups** clears reservations and regroups open clients in list order.
-
-Window placement uses an internal Windows Explorer interface that can change with Windows updates. The current implementation checks for Windows 11 builds 26100.2605 or later in the 26100 series, 26200, or 26300. Group assignment and group launching also work with automatic placement turned off.
-
-## ⬇️ Download & install
-
-1. **[⬇️ Download RobloxMultiHub.zip](https://github.com/Roblox-MultiHub/Roblox-MultiHub/raw/main/download/RobloxMultiHub.zip)** (direct download).
-2. Extract the whole folder somewhere (for example your Desktop).
-   *Tip: if Windows shows a "protected your PC" warning, right-click the ZIP → Properties → tick "Unblock" → OK, then extract again.*
-3. Double-click **`Install RobloxMultiHub.bat`**. It installs the app into your user profile (no admin needed), puts a shortcut on your Desktop and in the Start menu, and adds an entry to *Add or remove programs*. If `RobloxMultiHub.exe` isn't in the folder yet, it's built first with the C# compiler already in Windows 10/11 — nothing to download.
-4. From then on, launch **Roblox MultiHub** from the Start menu or the desktop shortcut.
-
-> Prefer not to install? Just run **`START HERE - Build and Run.bat`** to build and start it in place, or run `RobloxMultiHub.exe` directly.
-> To remove it later: *Add or remove programs → Roblox MultiHub → Uninstall* (your saved accounts are kept unless you choose to delete them).
-
-The `Help` page inside the app explains every button and option.
-
-## ⚠️ Warning — use at your own risk
-
-Running multiple Roblox clients and automating input (multi-instance, anti-AFK, macros) is against Roblox's rules and **can get accounts moderated**. Roblox's anti-cheat team has said multiple clients may be treated as abusive, and Roblox can change the client at any time and break this.
-
-- Use **your own accounts** and accept the risk.
-- A cookie is a login — never share your cookies or your `accounts.dat` file.
-- Add a **verified email + 2-step verification** to every account. Roblox can lock accounts used a lot from one PC, and with an email you can always recover them.
-
-Not affiliated with Roblox Corporation, Roblox Account Manager or OpenMultiBoxing. No code from those projects is used.
-
-## ❓ FAQ
-
-**Is it free?**
-Yes, 100% free. Every feature, no paywalls, no ads. Donations are welcome but never required.
-
-**Is it open source?**
-Yes — the full source code is in the download and this repo, so you can read and check exactly what it does.
-
-**Will I get banned?**
-Running multiple accounts and automating input is against Roblox's rules and is always at your own risk. Use your own accounts, and add a verified email + 2-step so you can recover a locked account.
-
-**Are my accounts / passwords safe?**
-Your accounts are encrypted and stored only on your own PC (optionally behind your own password). Nothing is ever uploaded to us or anyone — the app only talks to Roblox itself.
-
-**Why does the RAM cleaner ask for admin?**
-Clearing Windows' memory needs administrator rights — that's a Windows rule. Only a tiny helper runs as admin; say no and it still trims the Roblox windows.
-
-**I used to get "human verification" when joining — is that fixed?**
-Yes. The app launches like Roblox Account Manager, so accounts aren't asked to verify on join. Keep the launch method on "roblox-player link" (Settings).
-
-**My antivirus flagged it?**
-It automates windows and input, which some antivirus flags as a false positive. The source is included so you can verify it — add an exclusion if needed.
-
-## 💬 Support & community
-
-- 💖 Donate: **[buymeacoffee.com/rbxmultihub](https://buymeacoffee.com/rbxmultihub)** — keeps the project going, totally optional.
-- 💬 Discord: **[discord.gg/TCrVyjYhHr](https://discord.gg/TCrVyjYhHr)** — announcements, update logs, help and support tickets.
-
-## 🔏 Code signing
-
-Free code signing for Windows builds is provided by [SignPath.io](https://signpath.io), with a certificate issued by the [SignPath Foundation](https://signpath.org). The signed executable is built in the open by the [GitHub Actions workflow](.github/workflows/build.yml), straight from the source in this repository.
-
-## 📄 License
-
-Released under the **GNU GPL-3.0** license. See [LICENSE](LICENSE).
+The project is distributed under the [GNU GPL v3](LICENSE). Windows desktop interface declarations are adapted from [Markus Scholtes’ VirtualDesktop](https://github.com/MScholtes/VirtualDesktop) under the [MIT license](VirtualDesktop.LICENSE.txt).

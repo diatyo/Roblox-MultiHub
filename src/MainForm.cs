@@ -77,7 +77,7 @@ namespace RobloxMultiHub
             RightToLeft = (Store.Settings.Language == "ar" || Store.Settings.Language == "he")
                 ? RightToLeft.Yes : RightToLeft.No;
             RightToLeftLayout = false;
-            Text = "Roblox MultiHub";
+            Text = "Roblox MultiHub - Desktop Grid 2x2";
             Font = Theme.Base;
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
