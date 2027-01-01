@@ -326,12 +326,13 @@ namespace RobloxMultiHub
                 chkStartup);
 
             p.Section("Updates");
+            p.Note(Updater.Repository + "   ·   Installed version " + Updater.CurrentVersion());
             chkCheckUpdates = Ui.Chk("Check for a new version when MultiHub starts", S.CheckUpdates, null);
-            p.Opt("Notifies about updates; never downloads.",
-                "When the app starts it asks GitHub once what the latest released version is. If that is newer than the version you have, you get a short notice with a button to open the download page. It only reads a version number; it never downloads or replaces the app on its own, so it is completely safe. Turn it off to never check.",
+            p.Opt("Notify me about new releases.",
+                "Checks the latest release of " + Updater.Repository + " on GitHub. You can review the release before downloading the EXE. MultiHub never replaces itself.",
                 chkCheckUpdates);
             p.Opt("Check right now.",
-                "Asks GitHub for the latest version immediately and tells you whether you are up to date.",
+                "Check this fork for a newer version even when the startup check is off.",
                 Ui.Btn("Check for updates now", 200, delegate { CheckUpdatesNow(); }, ""));
 
             p.Section("Advanced");
@@ -632,20 +633,23 @@ namespace RobloxMultiHub
             catch (Exception ex) { AddLog("Could not open the " + what + ": " + ex.Message); }
         }
 
-        // Quiet check at startup: only says something when a newer version exists.
+        void OfferUpdate(UpdateInfo u)
+        {
+            AddLog("Update available from " + Updater.Repository + " (v" + u.Latest + ").");
+            string message = "A new release is available from " + Updater.Repository + ".\r\n\r\n" +
+                "Installed    v" + u.Current + "\r\nLatest        v" + u.Latest + "\r\n\r\n" +
+                "Open the GitHub release page to download RobloxMultiHub.exe?";
+            if (MessageBox.Show(this, message, "Update available", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Information) == DialogResult.Yes)
+                OpenLink(u.Url, "release page");
+        }
+
         async void CheckUpdatesOnStartup()
         {
             try
             {
                 UpdateInfo u = await Updater.Check();
-                if (IsDisposed || !u.Available) return;
-                AddLog("Update available: v" + u.Latest + " (you have v" + u.Current + ").");
-                if (MessageBox.Show(this,
-                        "A newer version of Roblox MultiHub is available:\r\n\r\n" +
-                        "    v" + u.Latest + "   (you have v" + u.Current + ")\r\n\r\n" +
-                        "Open the download page now? Nothing is downloaded automatically.",
-                        "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-                    OpenLink(u.Url, "download page");
+                if (!IsDisposed && u.Available) OfferUpdate(u);
             }
             catch (Exception ex) { Log.Error("CheckUpdatesOnStartup", ex); }
         }
@@ -653,7 +657,7 @@ namespace RobloxMultiHub
         // Manual check from the button: always tells you the result.
         async void CheckUpdatesNow()
         {
-            AddLog("Checking GitHub for a new version...");
+            AddLog("Checking " + Updater.Repository + " for updates...");
             UpdateInfo u = await Updater.Check();
             if (IsDisposed) return;
             if (!string.IsNullOrEmpty(u.Error))
@@ -661,18 +665,11 @@ namespace RobloxMultiHub
                 MessageBox.Show(this, "Could not check for updates right now:\r\n" + u.Error, "Check for updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (u.Available)
-            {
-                AddLog("Update available: v" + u.Latest + " (you have v" + u.Current + ").");
-                if (MessageBox.Show(this,
-                        "A newer version is available:\r\n\r\n    v" + u.Latest + "   (you have v" + u.Current + ")\r\n\r\nOpen the download page now?",
-                        "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-                    OpenLink(u.Url, "download page");
-            }
+            if (u.Available) OfferUpdate(u);
             else
             {
                 AddLog("You are up to date (v" + u.Current + ").");
-                MessageBox.Show(this, "You already have the latest version (v" + u.Current + ").", "Check for updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "No newer version is available for v" + u.Current + ".", "Check for updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 

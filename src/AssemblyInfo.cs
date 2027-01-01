@@ -1,6 +1,6 @@
 using System.Reflection;
 
-// Version of the build. Bump this on every release; the zip in \download ships the matching exe.
+// Source build defaults. GitHub Actions stamps the release's GUI run number in the product version.
 [assembly: AssemblyTitle("Roblox MultiHub")]
 [assembly: AssemblyProduct("Roblox MultiHub")]
 [assembly: AssemblyCompany("Roblox MultiHub")]

@@ -27,9 +27,22 @@ jobs:
         run: |
           $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
           if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected a numeric version such as 1.4.8' }
+          # Stamp the product version in the runner's checkout only. Assembly identity stays stable.
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+            $product = "$version-gui.$env:GITHUB_RUN_NUMBER"
+            $file = 'src\AssemblyInfo.cs'
+            $source = Get-Content -LiteralPath $file -Raw
+            $source = $source -replace 'AssemblyInformationalVersion\("[^"]+"\)', ('AssemblyInformationalVersion("' + $product + '")')
+            Set-Content -LiteralPath $file -Value $source -Encoding utf8 -NoNewline
+          }
           & .\Build.bat
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          if ($product) {
+            $actual = (Get-Item -LiteralPath .\RobloxMultiHub.exe).VersionInfo.ProductVersion
+            if ($actual -ne $product) { throw "EXE version $actual does not match $product" }
+          }
           "version=$version" >> $env:GITHUB_OUTPUT
+          "product=$product" >> $env:GITHUB_OUTPUT
 
       - name: Test desktop layout and focus order
         shell: pwsh
@@ -38,6 +51,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Grid tests failed' }
           & .\tests\RunFocusTests.bat
           if ($LASTEXITCODE -ne 0) { throw 'Focus tests failed' }
+
+      - name: Check the updater against the compiled EXE
+        shell: pwsh
+        env:
+          PRODUCT: ${{ steps.compile.outputs.product }}
+        run: |
+          if ($env:PRODUCT) { & .\tests\RunUpdaterTests.bat $env:PRODUCT }
+          else { & .\tests\RunUpdaterTests.bat }
+          if ($LASTEXITCODE -ne 0) { throw 'Updater tests failed' }
 
       - name: Upload tested Windows build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -87,6 +109,7 @@ jobs:
           **[Download RobloxMultiHub.exe for Windows]($repo_url/releases/download/$tag/RobloxMultiHub.exe)**
 
           Run the unsigned EXE directly. No installer or local build is needed.
+          **Upgrading from GUI 1 or 2?** Download this fork's EXE once. Older builds check the original project. This build checks [diatyo/Roblox-MultiHub](https://github.com/diatyo/Roblox-MultiHub/releases/latest) at startup when enabled and from **Settings → Updates**.
           Enable automatic placement in **Layout → Overview** to arrange four accounts per desktop.
 
           **Closing MultiHub closes running Roblox clients.** This fork shares the original app's profile. Read the [account risk notice and Windows requirements]($repo_url/blob/$GITHUB_SHA/README.md) before use.

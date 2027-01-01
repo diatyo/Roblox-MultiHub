@@ -1,8 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.Net.Http;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 
 namespace RobloxMultiHub
 {
@@ -15,80 +15,83 @@ namespace RobloxMultiHub
         public string Error = "";
     }
 
-    // Phase 1 update check: ask GitHub for the latest release and compare version numbers. It only
-    // READS a version and, when a newer one exists, points you at the download page - it never
-    // downloads or replaces anything itself, so it adds no "downloader" behaviour for antivirus to flag.
+    // Check release metadata only. The user chooses whether to open the fork in a browser.
     public static class Updater
     {
-        public const string LatestApi = "https://api.github.com/repos/Roblox-MultiHub/Roblox-MultiHub/releases/latest";
-        public const string ReleasesPage = "https://github.com/Roblox-MultiHub/Roblox-MultiHub/releases/latest";
+        public const string Repository = "diatyo/Roblox-MultiHub";
+        public const string LatestApi = "https://api.github.com/repos/" + Repository + "/releases/latest";
+        public const string ReleasesPage = "https://github.com/" + Repository + "/releases/latest";
+        const string Exe = "RobloxMultiHub.exe";
 
         static readonly HttpClient Http = new HttpClient();
         static Updater()
         {
-            try
-            {
-                Http.Timeout = TimeSpan.FromSeconds(12);
-                Http.DefaultRequestHeaders.UserAgent.ParseAdd("RobloxMultiHub");   // GitHub refuses requests with no User-Agent
-            }
-            catch (Exception) { }
+            Http.Timeout = TimeSpan.FromSeconds(12);
+            Http.DefaultRequestHeaders.UserAgent.ParseAdd("RobloxMultiHub-DesktopGrid");
         }
 
         public static string CurrentVersion()
         {
-            try { return Application.ProductVersion; } catch (Exception) { return "0"; }
+            var assembly = typeof(Updater).Assembly;
+            var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+            return version == null ? assembly.GetName().Version.ToString() : version.InformationalVersion;
+        }
+
+        // Compare the numeric GUI run after the three base components (gui.10 > gui.9).
+        // A plain source build has revision zero.
+        static Version Parse(string version)
+        {
+            Match m = Regex.Match((version ?? "").Trim(),
+                @"\A[vV]?([0-9]+\.[0-9]+\.[0-9]+)(?:(?:-gui\.|\.)([0-9]+))?\z");
+            if (!m.Success) return null;
+            Version parsed;
+            string revision = m.Groups[2].Success ? m.Groups[2].Value : "0";
+            return Version.TryParse(m.Groups[1].Value + "." + revision, out parsed) ? parsed : null;
+        }
+
+        public static bool IsNewer(string latest, string current)
+        {
+            Version a = Parse(latest), b = Parse(current);
+            return a != null && b != null && a.CompareTo(b) > 0;
+        }
+
+        public static UpdateInfo ReadRelease(string json, string current)
+        {
+            var info = new UpdateInfo { Current = current, Url = ReleasesPage };
+            object release = Json.Parse(json);
+            string tag = Json.Str(release, "tag_name").Trim();
+            if (Json.Bool(release, "draft") || Json.Bool(release, "prerelease") ||
+                Parse(tag) == null || Parse(current) == null)
+            {
+                info.Error = "Could not identify a stable release of " + Repository + ".";
+                return info;
+            }
+
+            // Never pass a URL supplied by a response to the Windows shell.
+            info.Latest = tag.TrimStart('v', 'V');
+            var assets = Json.Arr(Json.Get(release, "assets"));
+            if (!assets.Exists(a => Json.Str(a, "name") == Exe && Json.Str(a, "state") == "uploaded"))
+            {
+                info.Error = "The latest release of " + Repository + " has no Windows EXE yet.";
+                return info;
+            }
+            info.Available = IsNewer(info.Latest, info.Current);
+            return info;
         }
 
         public static async Task<UpdateInfo> Check()
         {
-            UpdateInfo info = new UpdateInfo();
-            info.Current = CurrentVersion();
-            info.Url = ReleasesPage;
+            string current = CurrentVersion();
             try
             {
                 string json = await Http.GetStringAsync(LatestApi);
-                object o = Json.Parse(json);
-                string tag = Json.Str(o, "tag_name");
-                string url = Json.Str(o, "html_url");
-                info.Latest = (tag ?? "").TrimStart('v', 'V').Trim();
-                if (!string.IsNullOrEmpty(url)) info.Url = url;
-                info.Available = IsNewer(info.Latest, info.Current);
+                return ReadRelease(json, current);
             }
             catch (Exception ex)
             {
-                info.Error = ex.Message;
                 Log.Error("Updater", ex);
+                return new UpdateInfo { Current = current, Url = ReleasesPage, Error = ex.Message };
             }
-            return info;
-        }
-
-        static int[] Parse(string v)
-        {
-            List<int> parts = new List<int>();
-            foreach (string s in (v ?? "").Split('.'))
-            {
-                int n;
-                string digits = "";
-                foreach (char c in s) { if (c >= '0' && c <= '9') digits += c; else break; }
-                int.TryParse(digits, out n);
-                parts.Add(n);
-            }
-            while (parts.Count < 4) parts.Add(0);
-            return parts.ToArray();
-        }
-
-        // True if "latest" is a higher version than "current".
-        public static bool IsNewer(string latest, string current)
-        {
-            if (string.IsNullOrEmpty(latest)) return false;
-            int[] a = Parse(latest);
-            int[] b = Parse(current);
-            for (int i = 0; i < 4; i++)
-            {
-                if (a[i] > b[i]) return true;
-                if (a[i] < b[i]) return false;
-            }
-            return false;
         }
     }
 }

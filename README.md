@@ -41,9 +41,15 @@ With the grid and Anti-AFK enabled, MultiHub checks which desktop actually conta
 
 Automatic placement and switching use an internal Explorer interface that can change with Windows updates. The supported Windows 11 build numbers are 26100 with revision 2605 or later, 26200 and 26300. You can still assign and launch groups with auto-arrange off.
 
+## Checking for updates
+
+**Upgrading from GUI 1 or 2?** [Download the latest EXE](https://github.com/diatyo/Roblox-MultiHub/releases/latest/download/RobloxMultiHub.exe) once. Those builds check the original project. Finish your Roblox sessions before closing MultiHub and switching to the new EXE.
+
+In the updated EXE, **Settings → Updates** shows the installed version and checks this fork’s [latest release](https://github.com/diatyo/Roblox-MultiHub/releases/latest). Leave the startup check enabled for notifications or use **Check for updates now**. If an update is available, you can open the GitHub release page and download the EXE yourself. MultiHub does not replace files or restart clients during an update check.
+
 ## Automatic releases
 
-Each push to `main` starts a [Windows build](https://github.com/diatyo/Roblox-MultiHub/actions/workflows/build.yml), including documentation changes. After the build and both test suites pass, GitHub publishes the EXE, its SHA-256 checksum and license notices. The workflow downloads the public files again to verify the checksum.
+Each push to `main` starts a [Windows build](https://github.com/diatyo/Roblox-MultiHub/actions/workflows/build.yml), including documentation changes. After the build and all tests pass, GitHub publishes the EXE, its SHA-256 checksum and license notices. The workflow downloads the public files again to verify the checksum.
 
 Tags use the version in `VERSION` and the build run number, for example `v1.4.8-gui.2`. The [Windows download](https://github.com/diatyo/Roblox-MultiHub/releases/latest/download/RobloxMultiHub.exe) follows the latest release. Pull requests and manual runs only build and test. Retrying a published run verifies the existing download.
 
@@ -55,18 +61,19 @@ Tags use the version in `VERSION` and the build run number, for example `v1.4.8-
 
 This fork shares the original app’s local profile. Closing MultiHub also closes running Roblox clients. Finish your session before switching versions.
 
-The inherited `download/RobloxMultiHub.zip` and the in-app update checker point to the original project. For this fork’s desktop features, [download the latest Windows EXE](https://github.com/diatyo/Roblox-MultiHub/releases/latest/download/RobloxMultiHub.exe) or build from source.
+The inherited `download/RobloxMultiHub.zip` contains the original project. For this fork’s desktop features, [download the latest Windows EXE](https://github.com/diatyo/Roblox-MultiHub/releases/latest/download/RobloxMultiHub.exe) or build from source.
 
 ## Run tests
 
-Run these commands from the repository root in PowerShell. Neither test launches Roblox or needs an account.
+Run these commands from the repository root in PowerShell. Run the build first so the updater test can read the EXE. These tests use simulated data and require no Roblox account.
 
 ```powershell
 .\tests\RunGridTests.bat
 .\tests\RunFocusTests.bat
+.\tests\RunUpdaterTests.bat
 ```
 
-The grid tests cover reserved positions, account changes, launch queues and window placement. The focus tests use simulated windows and virtual desktops to check visit order, minimized windows, interrupted passes and focus restoration.
+The grid tests cover reserved positions, account changes, launch queues and window placement. The focus tests use simulated windows and virtual desktops to check visit order, minimized windows, interrupted passes and focus restoration. The updater tests check the compiled EXE against sample release data.
 
 ## ✨ Features
 
