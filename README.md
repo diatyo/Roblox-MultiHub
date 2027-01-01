@@ -2,6 +2,10 @@
 
 This is [diatyo’s fork](https://github.com/diatyo/Roblox-MultiHub) of [Roblox MultiHub 1.4.8](https://github.com/Roblox-MultiHub/Roblox-MultiHub/tree/5a1957772967ce647ad8bdf8206db64473f5b61f). Assign up to four accounts to each Windows virtual desktop, keep their positions across restarts and launch a saved group from one menu.
 
+[![Download the latest RobloxMultiHub.exe for Windows](docs/images/download-windows.svg)](https://github.com/diatyo/Roblox-MultiHub/releases/latest/download/RobloxMultiHub.exe)
+
+Run `RobloxMultiHub.exe` directly on Windows. No installer or build is required. This fork’s EXE is unsigned. See the [latest release](https://github.com/diatyo/Roblox-MultiHub/releases/latest) for release notes and the SHA-256 checksum.
+
 [Download this fork’s source ZIP](https://github.com/diatyo/Roblox-MultiHub/archive/refs/heads/main.zip) · [Build on Windows](#build-on-windows) · [Run tests](#run-tests)
 
 > **Account risk**
@@ -45,7 +49,7 @@ Automatic placement and switching use an internal Explorer interface that can ch
 
 This fork shares the original app’s local profile. Closing MultiHub also closes running Roblox clients. Finish your session before switching versions.
 
-The inherited `download/RobloxMultiHub.zip` and the in-app update checker point to the original project. Build from the source above to get the desktop changes. Locally compiled builds are unsigned.
+The inherited `download/RobloxMultiHub.zip` and the in-app update checker point to the original project. For this fork’s desktop features, [download the latest Windows EXE](https://github.com/diatyo/Roblox-MultiHub/releases/latest/download/RobloxMultiHub.exe) or build from source.
 
 ## Run tests
 
