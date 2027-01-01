@@ -41,6 +41,12 @@ With the grid and Anti-AFK enabled, MultiHub checks which desktop actually conta
 
 Automatic placement and switching use an internal Explorer interface that can change with Windows updates. The supported Windows 11 build numbers are 26100 with revision 2605 or later, 26200 and 26300. You can still assign and launch groups with auto-arrange off.
 
+## Automatic releases
+
+Each push to `main` starts a [Windows build](https://github.com/diatyo/Roblox-MultiHub/actions/workflows/build.yml), including documentation changes. After the build and both test suites pass, GitHub publishes the EXE, its SHA-256 checksum and license notices. The workflow downloads the public files again to verify the checksum.
+
+Tags use the version in `VERSION` and the build run number, for example `v1.4.8-gui.2`. The [Windows download](https://github.com/diatyo/Roblox-MultiHub/releases/latest/download/RobloxMultiHub.exe) follows the latest release. Pull requests and manual runs only build and test. Retrying a published run verifies the existing download.
+
 ## Build on Windows
 
 1. Extract the [source ZIP](https://github.com/diatyo/Roblox-MultiHub/archive/refs/heads/main.zip) and open the folder containing `Build.bat`.

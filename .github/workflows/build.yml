@@ -1,39 +1,133 @@
 name: Build
 
-# Verifiable build from source on a clean Windows runner. This is the public, reproducible
-# pipeline SignPath Foundation (free code signing for open source) expects: the exe that gets
-# signed is the one GitHub builds here, not a local build.
-
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.compile.outputs.version }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Compile RobloxMultiHub.exe
+        id: compile
         shell: pwsh
         run: |
-          $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          if (-not (Test-Path $csc)) { $csc = "$env:windir\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
-          & $csc /nologo /target:winexe /optimize+ /debug- /warn:1 `
-            /nowarn:0168,0219,0414,0649,0169,0067 `
-            /out:RobloxMultiHub.exe /win32icon:app.ico /win32manifest:app.manifest `
-            /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
-            /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:System.Management.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
-            /recurse:src\*.cs
-          if (-not (Test-Path RobloxMultiHub.exe)) { Write-Error "Build produced no exe"; exit 1 }
-          Get-FileHash RobloxMultiHub.exe -Algorithm SHA256
+          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected a numeric version such as 1.4.8' }
+          & .\Build.bat
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+      - name: Test desktop layout and focus order
+        shell: pwsh
+        run: |
+          & .\tests\RunGridTests.bat
+          if ($LASTEXITCODE -ne 0) { throw 'Grid tests failed' }
+          & .\tests\RunFocusTests.bat
+          if ($LASTEXITCODE -ne 0) { throw 'Focus tests failed' }
+
+      - name: Upload tested Windows build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: RobloxMultiHub
-          path: RobloxMultiHub.exe
+          path: |
+            RobloxMultiHub.exe
+            LICENSE
+            VirtualDesktop.LICENSE.txt
           if-no-files-found: error
+          overwrite: true
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'diatyo/Roblox-MultiHub'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Keep the write token out of the Windows build and test environment.
+      - name: Download this run's build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: RobloxMultiHub
+          path: dist
+
+      - name: Publish Windows release
+        shell: bash
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION-gui.$GITHUB_RUN_NUMBER"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          test -s RobloxMultiHub.exe
+          test -s VirtualDesktop.LICENSE.txt
+          cp LICENSE LICENSE.txt
+          sha256sum RobloxMultiHub.exe > SHA256SUMS.txt
+          digest=$(cut -d' ' -f1 SHA256SUMS.txt)
+
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          **[Download RobloxMultiHub.exe for Windows]($repo_url/releases/download/$tag/RobloxMultiHub.exe)**
+
+          Run the unsigned EXE directly. No installer or local build is needed.
+          Enable automatic placement in **Layout → Overview** to arrange four accounts per desktop.
+
+          **Closing MultiHub closes running Roblox clients.** This fork shares the original app's profile. Read the [account risk notice and Windows requirements]($repo_url/blob/$GITHUB_SHA/README.md) before use.
+
+          Built from [${GITHUB_SHA:0:7}]($repo_url/commit/$GITHUB_SHA). [Automated grid and focus tests]($repo_url/actions/runs/$GITHUB_RUN_ID) use simulated clients.
+
+          **SHA-256**  $digest
+          EOF
+
+          # Retrying a run keeps its tag. Never replace a published build.
+          if existing=$(gh release view "$tag" --json isDraft,targetCommitish); then
+            if [[ $(jq -r .targetCommitish <<< "$existing") != "$GITHUB_SHA" ]]; then
+              echo "::error::The release tag already belongs to another commit."
+              exit 1
+            fi
+            if [[ $(jq -r .isDraft <<< "$existing") == false ]]; then
+              echo "Already published $tag. Checking the public download."
+              exit 0
+            fi
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" \
+              --title "Roblox MultiHub $VERSION · Desktop Grid GUI $GITHUB_RUN_NUMBER" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
+          gh release upload "$tag" RobloxMultiHub.exe SHA256SUMS.txt LICENSE.txt VirtualDesktop.LICENSE.txt --clobber
+          # A slower build of an older push must not take over the README link.
+          latest=false
+          main_sha=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
+            latest=true
+          fi
+          gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" --draft=false --latest="$latest"
+
+      - name: Verify the public EXE and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+          for file in RobloxMultiHub.exe SHA256SUMS.txt; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$url/$file" --output "$file"
+          done
+          sha256sum --check SHA256SUMS.txt
+          echo "Verified [$RELEASE_TAG Windows EXE]($url/RobloxMultiHub.exe)." >> "$GITHUB_STEP_SUMMARY"
