@@ -1,0 +1,74 @@
+name: Publish Desktop Grid GUI 1
+on:
+  push:
+    branches: [release/gui-1.4.8-1]
+
+permissions:
+  contents: write
+
+concurrency: desktop-grid-gui-1
+
+jobs:
+  windows:
+    if: github.repository == 'diatyo/Roblox-MultiHub'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: v1.4.8-gui.1
+      SOURCE_SHA: 5dbec7223aff2df4c2db18aeec6b66ab1a734f4d
+    steps:
+      - name: Check out the reviewed GUI commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 5dbec7223aff2df4c2db18aeec6b66ab1a734f4d
+          persist-credentials: false
+
+      - name: Build and run simulated grid and focus tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne $env:SOURCE_SHA) { throw "Unexpected source revision" }
+          & .\Build.bat
+          if ($LASTEXITCODE -ne 0) { throw "Compilation failed" }
+          & .\tests\RunGridTests.bat
+          if ($LASTEXITCODE -ne 0) { throw "Grid tests failed" }
+          & .\tests\RunFocusTests.bat
+          if ($LASTEXITCODE -ne 0) { throw "Focus tests failed" }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath RobloxMultiHub.exe).Hash.ToLowerInvariant()
+          "$hash  RobloxMultiHub.exe" | Set-Content -Encoding ascii -LiteralPath SHA256SUMS.txt
+          Copy-Item -LiteralPath LICENSE -Destination LICENSE.txt
+          @'
+          **Windows download** — Choose **RobloxMultiHub.exe** under Assets. This unsigned build runs without an installer or a local build.
+
+          ## Desktop Grid GUI 1
+          - Review desktop groups on Home, then choose a game or server in Launch.
+          - Reserve up to four positions per desktop in a 2×2 grid. Closing a client keeps its slot available for that account.
+          - Select accounts with checkboxes, search with Ctrl + F and switch between light and dark themes.
+          - Monitor each client's desktop, CPU and memory usage.
+
+          ## Before you start
+          Auto-arrange is off by default. Enable it in **Layout → Overview** on a [supported Windows 11 build](https://github.com/diatyo/Roblox-MultiHub/blob/5dbec7223aff2df4c2db18aeec6b66ab1a734f4d/README.md#windows-compatibility). This fork shares the original app's local profile. **Closing MultiHub closes running Roblox clients.** Finish your session before switching versions.
+
+          Review the [account risk notice](https://github.com/diatyo/Roblox-MultiHub/blob/5dbec7223aff2df4c2db18aeec6b66ab1a734f4d/README.md) before use. The automated grid and focus tests use simulated clients.
+
+          Built from [5dbec72](https://github.com/diatyo/Roblox-MultiHub/commit/5dbec7223aff2df4c2db18aeec6b66ab1a734f4d). The source archives and license files are included below.
+          '@ | Set-Content -Encoding utf8 -LiteralPath release-notes.md
+          Add-Content -LiteralPath release-notes.md -Value ([Environment]::NewLine + "**SHA-256**  " + $hash)
+
+      - name: Publish the EXE with its checksum and license notices
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release create $env:RELEASE_TAG RobloxMultiHub.exe SHA256SUMS.txt LICENSE.txt VirtualDesktop.LICENSE.txt --repo $env:GITHUB_REPOSITORY --target $env:SOURCE_SHA --title "Roblox MultiHub 1.4.8 · Desktop Grid GUI 1" --notes-file release-notes.md --latest
+          if ($LASTEXITCODE -ne 0) { throw "Release failed" }
+
+      - name: Verify the public Windows download
+        shell: pwsh
+        run: |
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/RobloxMultiHub.exe"
+          curl.exe --fail --location --retry 4 --retry-all-errors --output downloaded.exe $url
+          if ($LASTEXITCODE -ne 0) { throw "Download failed" }
+          if ((Get-FileHash downloaded.exe).Hash -ne (Get-FileHash RobloxMultiHub.exe).Hash) { throw "Checksum mismatch" }
+          "Verified [RobloxMultiHub.exe]($url) against the original SHA-256." | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
